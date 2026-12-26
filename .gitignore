@@ -1,0 +1,5 @@
+profiles/
+*.zip
+install.json
+*.log
+backups/
