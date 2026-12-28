@@ -345,7 +345,7 @@ function Get-ScMappingInfo([string]$maps) {
      if($doc.DocumentElement.Name -cne 'ActionMaps'){continue}
      $identity=$doc.DocumentElement.GetAttribute('profileName').Trim()
      if(!$identity){continue}
-     [pscustomobject]@{Path=$f.FullName;Name=$f.Name;Identity=$identity;Hash=(Get-FileHash -LiteralPath $f.FullName).Hash;Modified=$f.LastWriteTimeUtc}
+     [pscustomobject]@{Path=(Join-Path $maps $f.Name);Name=$f.Name;Identity=$identity;Hash=(Get-FileHash -LiteralPath $f.FullName).Hash;Modified=$f.LastWriteTimeUtc}
    }catch{Write-Warning "Skipping unreadable or invalid exported mapping: $($f.Name)"}
  }
 }

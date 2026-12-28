@@ -116,15 +116,15 @@ try{
  $plan=@(Get-ScCleanupPlan $presets $maps)
  if($plan.Count -ne 3){throw "Unexpected cleanup candidate count: $($plan.Count)"}
  $safe=@($plan | Where-Object {!$_.Review});$review=@($plan | Where-Object {$_.Review})
- if($safe.Count -ne 1 -or $safe[0].Path -ne $copy -or $safe[0].Keep -ne (Join-Path $maps $names[1]) -or $review.Count -ne 2){throw 'Cleanup plan classification incorrect'}
+ if($safe.Count -ne 1 -or $safe[0].Path -ne $copy -or $safe[0].Keep -ne (Join-Path $maps $names[1]) -or $review.Count -ne 2){throw ('Cleanup plan classification incorrect: '+(ConvertTo-Json -InputObject $plan -Depth 4 -Compress))}
  $changed=@($safe | ForEach-Object {[pscustomobject]@{Path=$_.Path;Name=$_.Name;Hash=('0'*64);Reason=$_.Reason;Keep=$_.Keep}})
  $rejected=$false;try{Archive-ScMappingFiles $changed $maps $archiveRoot | Out-Null}catch{$rejected=$true}
  if(!$rejected -or !(Test-Path -LiteralPath $copy)){throw 'Changed mapping accepted'}
  $batch=Archive-ScMappingFiles $safe $maps $archiveRoot
  if((Test-Path -LiteralPath $copy) -or !(Test-Path -LiteralPath $modified) -or !(Test-Path -LiteralPath $old) -or (Get-FileHash -LiteralPath (Join-Path $batch ([IO.Path]::GetFileName($copy)))).Hash -ne $safe[0].Hash){throw 'Safe cleanup altered reviewed files or backup failed'}
  $reviewBatch=Archive-ScMappingFiles $review $maps $archiveRoot
- $records=@(Get-Content -LiteralPath (Join-Path $reviewBatch 'manifest.json') -Raw | ConvertFrom-Json)
- if($records.Count -ne 2){throw 'Restore manifest missing records'}
+ $records=Get-Content -LiteralPath (Join-Path $reviewBatch 'manifest.json') -Raw | ConvertFrom-Json
+ if(@($records).Count -ne 2){throw 'Restore manifest missing records'}
  foreach($record in $records){
    if((Test-Path -LiteralPath $record.OriginalPath) -or (Get-FileHash -LiteralPath $record.BackupPath).Hash -ne $record.SHA256){throw 'Reviewed archive failed'}
  }
