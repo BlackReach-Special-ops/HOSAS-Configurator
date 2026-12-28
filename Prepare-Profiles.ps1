@@ -1,52 +1,70 @@
-# Create local profiles from the original author-provided download.
-# The upstream XML and CFG are not distributed by this repository.
+# Build only from the exact previously recorded upstream release. No game writes.
 param([Parameter(Mandatory=$true)][string]$UpstreamFolder,
-      [string]$Destination=(Join-Path $PSScriptRoot 'profiles'))
+      [Parameter(Mandatory=$true)][string]$Destination)
 $ErrorActionPreference='Stop'
-$original=@(
+$expected=@(
  @{name='layout_BK_DualVKB_5-0v2_exported.xml';sha='7F0749B15F3944E5643183D96330C5A9E2DB0DFB7BB61135CFE0E0C74D35660F'},
  @{name='JoyToKey Dual VKB 5.0v2.cfg';sha='2D675BC4E379B24C8B76797E3994C6D69019D91C4922A37A2DE1313471557E1F'},
  @{name='JoyToKey Dual VKB Mirrored 5.0v2.cfg';sha='5819132CFBE84E44148FC553715E4CA7FFA85858CC03CA11F7E441656A606732'}
 )
-foreach($f in $original){
- $path=Join-Path $UpstreamFolder $f.name
- if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing upstream file: $($f.name). Select the extracted Dual VKB Gladiator NXT 5.0v2 folder."}
- if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $f.sha){throw "Unrecognised upstream file: $($f.name). This tested patch is pinned to the exact 5.0v2 source; do not apply blindly to other versions."}
+foreach($f in $expected){
+ $p=Join-Path $UpstreamFolder $f.name
+ if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Missing: $($f.name). Select the extracted dual VKB 5.0v2 source folder."}
+ if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne $f.sha){throw "Unexpected source version: $($f.name). No bindings changed."}
 }
-$changes=Get-Content (Join-Path $PSScriptRoot 'changes.json') -Raw | ConvertFrom-Json
-New-Item -ItemType Directory $Destination -Force|Out-Null
-$data=[ordered]@{xmls=[ordered]@{};cfgs=[ordered]@{}}
-foreach($experimental in @($false,$true)){
- $name=if($experimental){'BlackReach_HOSAS_50v2_MFD_EXPERIMENT'}else{'BlackReach_HOSAS_50v2_TEST'}
- $doc=New-Object System.Xml.XmlDocument
- $doc.Load((Join-Path $UpstreamFolder $original[0].name))
- $active=$doc.DocumentElement
- if($active.Name -ne 'ActionMaps' -or $active.GetAttribute('version') -ne '1'){throw 'Unexpected XML format.'}
- $active.SetAttribute('profileName',$name)
- $active.SelectSingleNode('CustomisationUIHeader').SetAttribute('label',$name)
- foreach($c in $changes){
-  if(!$experimental -and $c.map -eq 'vehicle_mfd'){continue}
-  $map=$active.SelectSingleNode("actionmap[@name='$($c.map)']")
-  if(!$map){$map=$doc.CreateElement('actionmap');$map.SetAttribute('name',$c.map);[void]$active.AppendChild($map)}
-  $act=$map.SelectSingleNode("action[@name='$($c.action)']")
-  if(!$act){$act=$doc.CreateElement('action');$act.SetAttribute('name',$c.action);[void]$map.AppendChild($act)}
-  foreach($node in @($act.SelectNodes('rebind')|Where-Object{$_.GetAttribute('input') -match '^js[12]_'})){[void]$act.RemoveChild($node)}
-  $rb=$doc.CreateElement('rebind');$rb.SetAttribute('input',[string]$c.new);[void]$act.AppendChild($rb)
+$doc=New-Object System.Xml.XmlDocument
+$doc.XmlResolver=$null
+$doc.Load((Join-Path $UpstreamFolder $expected[0].name))
+$r=$doc.DocumentElement
+if($r.Name -ne 'ActionMaps' -or $r.GetAttribute('version') -ne '1'){throw 'Unexpected source XML format.'}
+$name='BlackReach_HOSAS_50v2_05_NATIVE'
+$snapshotScript={
+ param($root)
+ @($root.SelectNodes('actionmap/action/rebind')|Where-Object{$_.GetAttribute('input') -match '^js[12]_'}|ForEach-Object{
+  $attrs=@($_.Attributes|ForEach-Object{$_.Name+'='+$_.Value}|Sort-Object)
+  $_.ParentNode.ParentNode.GetAttribute('name')+'/'+$_.ParentNode.GetAttribute('name')+'/'+($attrs -join '|')
+ }|Sort-Object)
+}
+$before=& $snapshotScript $r
+if($before.Count -eq 0){throw 'No native joystick bindings found.'}
+$header=$r.SelectSingleNode('CustomisationUIHeader')
+if(!$header){throw 'Missing export header.'}
+$r.SetAttribute('profileName',$name)
+$header.SetAttribute('label',$name)
+# Isolate the two physical joysticks. Do not import keyboard/mouse settings or their clears.
+foreach($node in @($header.SelectNodes('devices/*')|Where-Object{$_.Name -ne 'joystick'})){[void]$node.ParentNode.RemoveChild($node)}
+foreach($node in @($r.SelectNodes('options')|Where-Object{$_.GetAttribute('type') -ne 'joystick'})){[void]$r.RemoveChild($node)}
+foreach($node in @($r.SelectNodes('deviceoptions'))){[void]$r.RemoveChild($node)}
+foreach($m in @($r.SelectNodes('actionmap'))){
+ foreach($a in @($m.SelectNodes('action'))){
+  foreach($b in @($a.SelectNodes('rebind')|Where-Object{$_.GetAttribute('input') -notmatch '^js[12]_'})){[void]$a.RemoveChild($b)}
+  if($a.SelectNodes('rebind').Count -eq 0){[void]$m.RemoveChild($a)}
  }
- $file=Join-Path $Destination "layout_${name}_exported.xml"
- $writerSettings=New-Object System.Xml.XmlWriterSettings
- $writerSettings.Indent=$true;$writerSettings.Encoding=New-Object System.Text.UTF8Encoding($false)
- $writer=[System.Xml.XmlWriter]::Create($file,$writerSettings)
- try{$doc.Save($writer)}finally{$writer.Dispose()}
- $data.xmls[$name]=[System.IO.File]::ReadAllText($file)
+ if($m.SelectNodes('action').Count -eq 0){[void]$r.RemoveChild($m)}
 }
-foreach($mode in @('standard','mirrored')){
- $sourceName=if($mode -eq 'standard'){$original[1].name}else{$original[2].name}
- $targetName=if($mode -eq 'standard'){'BlackReach-HOSAS.cfg'}else{'BlackReach-HOSAS-Mirrored.cfg'}
- $file=Join-Path $Destination $targetName
- Copy-Item -LiteralPath (Join-Path $UpstreamFolder $sourceName) -Destination $file -Force
- $data.cfgs[$mode]=[System.IO.File]::ReadAllText($file)
-}
-$script='window.BLACKREACH_DATA = '+($data|ConvertTo-Json -Depth 8 -Compress)+';'
-[System.IO.File]::WriteAllText((Join-Path $Destination 'viewer-data.js'),$script,(New-Object System.Text.UTF8Encoding($false)))
-Write-Host 'Local BlackReach profiles generated. Upstream files unchanged.'
+# No invented actionmaps, no cross-profile patches, no unverified MFD bindings.
+$opts=@($r.SelectNodes("options[@type='joystick']"))
+if($opts.Count -ne 2 -or !$r.SelectSingleNode("options[@type='joystick' and @instance='1']") -or !$r.SelectSingleNode("options[@type='joystick' and @instance='2']")){throw 'Expected exactly two joystick option entries.'}
+if($r.SelectNodes("actionmap/action/rebind[contains(@input,'rctrl+')]").Count -lt 1){throw 'Modifier bindings missing.'}
+New-Item -ItemType Directory -Path $Destination -Force|Out-Null
+$file=Join-Path $Destination "layout_${name}_exported.xml"
+$settings=New-Object System.Xml.XmlWriterSettings
+$settings.Indent=$true;$settings.Encoding=New-Object System.Text.UTF8Encoding($false)
+$writer=[System.Xml.XmlWriter]::Create($file,$settings)
+try{$doc.Save($writer)}finally{$writer.Dispose()}
+$check=New-Object System.Xml.XmlDocument
+$check.Load($file)
+$after=& $snapshotScript $check.DocumentElement
+if($before.Count -ne $after.Count -or @(Compare-Object $before $after).Count -gt 0){throw 'Native binding preservation validation failed.'}
+if(@($check.SelectNodes('/ActionMaps/actionmap/action/rebind')|Where-Object{$_.GetAttribute('input') -notmatch '^js[12]_'}).Count -ne 0){throw 'Non-VKB binding escaped isolation.'}
+$cfg1=Join-Path $Destination 'BlackReach-HOSAS-05.cfg'
+$cfg2=Join-Path $Destination 'BlackReach-HOSAS-05-Mirrored.cfg'
+Copy-Item -LiteralPath (Join-Path $UpstreamFolder $expected[1].name) -Destination $cfg1 -Force
+Copy-Item -LiteralPath (Join-Path $UpstreamFolder $expected[2].name) -Destination $cfg2 -Force
+if((Get-FileHash -LiteralPath $cfg1).Hash -ne $expected[1].sha -or (Get-FileHash -LiteralPath $cfg2).Hash -ne $expected[2].sha){throw 'CFG copy validation failed.'}
+$data=[ordered]@{xmls=[ordered]@{};cfgs=[ordered]@{}}
+$data.xmls[$name]=[IO.File]::ReadAllText($file)
+$data.cfgs['standard']=[IO.File]::ReadAllText($cfg1)
+$data.cfgs['mirrored']=[IO.File]::ReadAllText($cfg2)
+[IO.File]::WriteAllText((Join-Path $Destination 'viewer-data.js'),('window.BLACKREACH_DATA = '+($data|ConvertTo-Json -Depth 8 -Compress)+';'),(New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Verified source hashes. Generated $file. JoyToKey profiles unchanged."
