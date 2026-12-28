@@ -1,0 +1,31 @@
+name: Retire superseded Gremlin RC packages
+on:
+  push:
+    branches: ['maintenance/retire-gremlin-rcs-06-09']
+    paths: ['.github/workflows/retire-gremlin-rcs.yml']
+permissions:
+  contents: write
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate replacement and targets; retire only failed RC releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          replacement=v0.10-gremlin-installer-rc
+          gh release view "$replacement" --json tagName,isPrerelease,isDraft,assets | jq -e --arg tag "$replacement" '.tagName == $tag and .isPrerelease and (.isDraft|not) and ([.assets[].name] | index("BlackReach-HOSAS-Gremlin-0.10-RC.zip") != null and index("BlackReach-HOSAS-Gremlin-0.10-RC.zip.sha256") != null)' >/dev/null
+          gh release view v0.5-joytokey-rc --json tagName | jq -e '.tagName == "v0.5-joytokey-rc"' >/dev/null
+          for version in 0.6 0.7 0.8 0.9; do
+            tag="v${version}-gremlin-installer-rc"
+            gh release view "$tag" --json tagName,isPrerelease,isDraft,assets | jq -e --arg tag "$tag" --arg zip "BlackReach-HOSAS-Gremlin-${version}-RC.zip" '.tagName == $tag and .isPrerelease and (.isDraft|not) and ([.assets[].name] | index($zip) != null)' >/dev/null
+          done
+          for version in 0.6 0.7 0.8 0.9; do
+            tag="v${version}-gremlin-installer-rc"
+            gh release delete "$tag" --yes
+            echo "Retired release $tag (Git tag and source history retained)"
+          done
+          gh release list --limit 20
