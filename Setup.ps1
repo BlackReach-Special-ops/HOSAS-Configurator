@@ -57,7 +57,7 @@ try{
  New-Item -ItemType Directory -Path $root -Force|Out-Null
  $log=Join-Path $root ('setup-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'.log')
  Start-Transcript -LiteralPath $log | Out-Null
- Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.7 RC'
+ Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.8 RC'
  Require-Closed
  if(![Environment]::Is64BitOperatingSystem -or ![Environment]::Is64BitProcess){throw 'Use Windows 10/11 x64 PowerShell.'}
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
@@ -65,17 +65,18 @@ try{
  $cache=Join-Path $root 'downloads'; New-Item -ItemType Directory -Path $cache -Force|Out-Null
  if(Test-Path -LiteralPath $statePath){$state=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}
  else {
-   $state=[pscustomobject]@{version='0.7';reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
-   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.7 RC' -ForegroundColor Cyan
+   $state=[pscustomobject]@{version='0.8';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
+   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.8 RC' -ForegroundColor Cyan
    Write-Host 'Will download official releases, install missing drivers, configure vJoy #1/#2, hide ONLY your two VKBs, prepare SC profiles and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
    if((Read-Host 'Type INSTALL to begin') -cne 'INSTALL'){return}
    Save-State
  }
- if($state.version -eq '0.6'){
-   Write-Host 'Resuming legacy 0.6 state; preserving all existing backup and rollback records.'
-   $state.version='0.7';Save-State
+ if($state.version -in @('0.6','0.7')){
+   Write-Host "Resuming legacy $($state.version) state; preserving all existing backup and rollback records."
+   $state | Add-Member -NotePropertyName vjoyRepairAttempted -NotePropertyValue $false -Force
+   $state.version='0.8';Save-State
  }
- if($state.version -ne '0.7'){throw 'Unknown installer state version. Do not overwrite it.'}
+ if($state.version -ne '0.8'){throw 'Unknown installer state version. Do not overwrite it.'}
  # Save the rollback tools before any driver modifications.
  foreach($f in @('Setup.ps1','Setup.cmd','DeviceProbe.cs','source-manifest.json','InstallerCore.ps1','Rollback.ps1','Rollback.cmd','Launch.ps1','Launch.cmd','Binding-Viewer.html','COMPARE.md','README.md')){
    $from=Join-Path $PSScriptRoot $f;$to=Join-Path $root $f
@@ -157,8 +158,29 @@ try{
  $report=Run-Tool $vjoy @('-t','-c','1','2')
  $status | Set-Content -LiteralPath (Join-Path $root 'vjoy-status-current.txt')
  $report | Set-Content -LiteralPath (Join-Path $root 'vjoy-config-current.txt')
+ Write-Host "vJoy status report:`n$status"
+ $recovery=Get-VJoyRecoveryAction $status $report @() $state.vjoyRepairAttempted $state.hidStarted
+ if($recovery -ne 'NoRepair'){
+   $diagnostic=Get-VJoyDiagnostic $root
+   $recovery=Get-VJoyRecoveryAction $status $report $diagnostic.problemCodes $state.vjoyRepairAttempted $state.hidStarted
+   switch($recovery){
+     'RollbackFirst' {throw 'HidHide was previously configured. Use Rollback before repairing shared vJoy software.'}
+     'Disabled' {throw 'Windows reports a disabled vJoy device (Code 22). Review Device Manager and enable it only if intended, then rerun Setup.'}
+     'Blocked' {throw 'Windows reports a blocked or unverifiable vJoy driver (Code 48 or 52). Do not bypass protection. Send vjoy-driver-diagnostic.txt.'}
+     'AlreadyAttempted' {throw 'Official vJoy repair already attempted but the driver remains unavailable. Send vjoy-driver-diagnostic.txt. No repeated reinstall.'}
+     'OfferRepair' {
+       Write-Warning 'The installed vJoy tools cannot access the driver. The official vendor installer may repair or replace the previous shared vJoy installation; other vJoy apps may be affected. No Windows security settings will be changed.'
+       if((Read-Host 'Type REPAIR to run the verified official vJoy 2.1.9.1 installer, or Enter to stop') -cne 'REPAIR'){return}
+       Backup-VJoyService $root
+       $file=Get-ReleaseAsset 'jshafer817/vJoy' 'v2.1.9.1' '^vJoySetup\.exe$' $cache $true 'f103ced4e7ff7ccb49c8415a542c56768ed4da4fea252b8f4ffdac343074654a' 'Justin Shafer'
+       $state.vjoyRepairAttempted=$true;Save-State
+       [void](Install-Vendor $file (Get-VJoyInstallArgs))
+       Request-Reboot 'vJoy repair installer finished; driver verification pending';return
+     }
+   }
+ }
  foreach($id in 1,2){
-   if((Get-VJoyStatus $status $id) -notin @('FREE','MISSING')){throw "vJoy ID $id is unavailable or driver status is unknown. Check the log and close any vJoy client."}
+   if((Get-VJoyStatus $status $id) -notin @('FREE','MISSING')){[void](Get-VJoyDiagnostic $root);throw "vJoy ID $id is unavailable or driver status is unknown. Check the log and close any vJoy client."}
  }
  $ok1=Test-VJoyReport $report 1 128;$ok2=Test-VJoyReport $report 2 127
  if(!$ok1 -or !$ok2){

@@ -12,6 +12,14 @@ if(Test-VJoyReport 'vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -s 4' 1 128
 $status="Device 1:`tStatus: FREE`nDevice 2:`tStatus: FREE`nDevice 3:`tStatus: MISSING"
 $report="vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4`nvJoyConfig 2 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 127 -p 4"
 Assert-VJoyReady $report $status
+$missing="`nvJoy driver is not installed or disabled`n"
+if((Get-VJoyRecoveryAction $missing $missing) -ne 'OfferRepair'){throw 'Exact field failure did not offer repair'}
+if((Get-VJoyRecoveryAction $missing $missing @(22)) -ne 'Disabled'){throw 'Disabled driver should not be reinstalled'}
+if((Get-VJoyRecoveryAction $missing $missing @(52)) -ne 'Blocked' -or (Get-VJoyRecoveryAction $missing $missing @(48)) -ne 'Blocked'){throw 'Windows-blocked driver should not be reinstalled'}
+if((Get-VJoyRecoveryAction $missing $missing @() $true) -ne 'AlreadyAttempted'){throw 'Repeated repair allowed'}
+if((Get-VJoyRecoveryAction $missing $missing @() $false $true) -ne 'RollbackFirst'){throw 'Repair allowed with active cloak'}
+if((Get-VJoyRecoveryAction $status $report) -ne 'NoRepair'){throw 'Unexpected repair of working driver'}
+if((Get-VJoyRecoveryAction 'Unrecognised status' 'Unrecognised report') -ne 'NoRepair'){throw 'Unknown output must not trigger repair'}
 if((Get-VJoyStatus $status 3) -ne 'MISSING' -or (Get-VJoyStatus 'vJoy driver is not installed or disabled' 1) -ne 'UNKNOWN'){throw 'Status parsing failed'}
 $rejected=$false;try{Assert-VJoyReady $report ($status -replace 'Device 2:\tStatus: FREE','Device 2: Status: BUSY')}catch{$rejected=$true}
 if(!$rejected){throw 'Busy vJoy was accepted'}

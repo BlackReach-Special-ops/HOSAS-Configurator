@@ -1,11 +1,13 @@
-# BlackReach HOSAS Advanced Installer — Gremlin Edition v0.7 RC
+# BlackReach HOSAS Advanced Installer — Gremlin Edition v0.8 RC
 
 Developed and packaged by **BlackReach Special Ops**: one integrated **Windows x64 online installer** for the dual VKB Gladiator NXT EVO Premium (left Omni, right straight). Run **Setup.cmd** from an extracted ZIP. This is independent of the BuzzKiller/JoyToKey edition. The Steam Controller and reWASD mappings are not used, altered or hidden.
 
 **Upstream credit:** Subliminal (Subs Curated Bindings) created the [VKB Enhanced 4.10 LIVE control profile](https://subs-curated-bindings.github.io/docs/joysticks/vkb-nxt-evo/) and documented the setup workflow. The installer retrieves the original profile from its pinned upstream source. BlackReach developed the installation automation, integration, device detection, setup, rollback and packaging. Gremlin, vJoy and HidHide are independently maintained third-party components. This is not an installer authored or endorsed by Subliminal. Upstream materials remain subject to their original rights and terms; attribution is not a redistribution licence.
 
-### Repair from v0.6
+### Repair from v0.6 or v0.7
 Extract the new ZIP and run its **Setup.cmd** (not the old download). If the previous installer requested a restart, restart first. Setup reuses the old `Gremlin-0.6` state/location intentionally, including backups, shortcuts and preset names. It rechecks dependencies, offers retry after failed installations, and logs each run to `setup-*.log` in that folder. If v0.6 already changed HidHide but its dependencies are missing, use its saved Rollback.cmd first. Do not uninstall or delete shared drivers or state manually.
+
+**If vJoy apps exist but the driver is not installed or disabled:** v0.8 captures vJoy-only device/service details and relevant Code Integrity events, offers one explicit REPAIR attempt with the official pinned signed vendor installer, and requests a restart. A detected disabled or Windows-blocked device, previous new cloak or unsuccessful previous repair stops safely. Existing service registry configuration is exported for reference, never automatically restored or deleted. The vendor installer may affect other shared vJoy applications; do not proceed if you rely on them without a backup. If the repair fails, send `vjoy-driver-diagnostic.txt` and latest setup log. Do not bypass driver signing or Memory Integrity.
 
 **Do not enable device hiding by hand. Do not import any SC profile until the installer reports deployment complete.** A restart request is not success. For a clean install the vendor and configuration steps may require several Windows restarts.
 

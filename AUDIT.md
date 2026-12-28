@@ -1,3 +1,8 @@
+# Verification record — 0.8 RC
+
+Field report after v0.7: both actual vendor CLI outputs read "vJoy driver is not installed or disabled"; the user reported a registered vjoy service (Stopped, Manual) and no vJoy-named PnP device in their query. The exact cause of the driver failing to start is not established. v0.7 wrongly skipped repair when both tool EXEs existed. This revision classifies that exact dual report, offers one explicitly approved vendor repair, exports existing service registry settings, captures targeted PnP/service/driver and recent Code Integrity logs, and refuses blocked, disabled or already attempted recovery. No security changes or forced service start. Local PowerShell 7.7.1 parser passed all five scripts and decision tests against the actual two user reports: OfferRepair, Disabled, Blocked, AlreadyAttempted, RollbackFirst, NoRepair. Windows CI adds the existing package checks. Driver installation and Windows hardware validation remain pending.
+
+## Prior release audit
 # Verification record — 0.7 RC
 
 ## Reproduced source and package audit

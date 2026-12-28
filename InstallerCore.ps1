@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 function Require-Closed {
- if (Get-Process StarCitizen,JoyToKey,joystick_gremlin,HidHideClient,vJoyConf,JoyMonitor -ErrorAction SilentlyContinue) { throw 'Close Star Citizen, JoyToKey, Joystick Gremlin, HidHide Configuration Client and vJoy tools first. No application will be forcibly stopped.' }
+ if (Get-Process StarCitizen,JoyToKey,joystick_gremlin,HidHideClient,vJoyConf,JoyMonitor,vJoyFeeder -ErrorAction SilentlyContinue) { throw 'Close Star Citizen, JoyToKey, Joystick Gremlin, HidHide Configuration Client and vJoy tools first. No application will be forcibly stopped.' }
 }
 function Run-Tool([string]$exe,[string[]]$arguments) {
  $oldPreference=$ErrorActionPreference
@@ -181,4 +181,38 @@ function Assert-GremlinFiles([string]$exe) {
  $dll=Join-Path (Split-Path -Parent $exe) '_internal\vJoyInterface.dll'
  if(!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $dll -PathType Leaf)){throw 'Gremlin executable or its vJoy interface DLL is missing.'}
  if((Get-FileHash -LiteralPath $exe).Hash -ne '6912b0666cb529afd3e6a90077284c9363b1376d575e473baea672494adaf33e' -or (Get-FileHash -LiteralPath $dll).Hash -ne '199316aaefac95118e869c07e7f332ce492dd9a8b6dac5a3ca20b1d5bb5058a1'){throw 'Gremlin files do not match pinned R16.2 official ZIP. Do not launch.'}
+}
+
+# Both vendor commands can exit zero even though the driver is unavailable.
+function Get-VJoyRecoveryAction([string]$status,[string]$report,[int[]]$problemCodes=@(),[bool]$attempted=$false,[bool]$hidStarted=$false) {
+ $pattern='(?im)^\s*vJoy driver is not installed or disabled\s*$'
+ if($status -notmatch $pattern -or $report -notmatch $pattern){return 'NoRepair'}
+ if($hidStarted){return 'RollbackFirst'}
+ if($problemCodes -contains 22){return 'Disabled'}
+ if($problemCodes -contains 48 -or $problemCodes -contains 52){return 'Blocked'}
+ if($attempted){return 'AlreadyAttempted'}
+ return 'OfferRepair'
+}
+function Get-VJoyDiagnostic([string]$root) {
+ $devices=@(Get-CimInstance Win32_PnPEntity | Where-Object {$_.Name -match '(?i)vJoy' -or $_.Service -eq 'vjoy'})
+ $services=@(Get-CimInstance Win32_SystemDriver | Where-Object {$_.Name -eq 'vjoy'})
+ $signed=@(Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName -match '(?i)vJoy'})
+ $out=Join-Path $root 'vjoy-driver-diagnostic.txt'
+ @("Timestamp: $(Get-Date -Format o)","vJoy PnP devices: $($devices.Count)",($devices | Select-Object Name,Status,ConfigManagerErrorCode,PNPDeviceID | Format-List | Out-String),"vJoy driver services: $($services.Count)",($services | Select-Object Name,State,StartMode,PathName | Format-List | Out-String),"Matching PnP signed drivers:",($signed | Select-Object DeviceName,DriverVersion,DriverProviderName,InfName | Format-List | Out-String)) | Set-Content -LiteralPath $out -Encoding UTF8
+ try{
+   $events=@(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational';StartTime=(Get-Date).AddDays(-7)} -ErrorAction Stop | Where-Object {$_.Message -match '(?i)vjoy\.sys'} | Select-Object -First 20 TimeCreated,Id,Message)
+   "Recent vJoy Code Integrity events: $($events.Count)" | Add-Content -LiteralPath $out
+   $events | Format-List | Out-String | Add-Content -LiteralPath $out
+ }catch { 'Code Integrity log unavailable or no matching time-window events.' | Add-Content -LiteralPath $out }
+ Write-Host "vJoy diagnostic: $out"
+ return [pscustomobject]@{problemCodes=@($devices | ForEach-Object {[int]$_.ConfigManagerErrorCode});deviceCount=$devices.Count;serviceCount=$services.Count;path=$out}
+}
+function Backup-VJoyService([string]$root) {
+ $key='HKLM:\SYSTEM\CurrentControlSet\Services\vjoy'
+ if(Test-Path -LiteralPath $key){
+   $backup=Join-Path $root ('vjoy-service-before-repair-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'.reg')
+   [void](Run-Tool (Join-Path $env:SystemRoot 'System32\reg.exe') @('export','HKLM\SYSTEM\CurrentControlSet\Services\vjoy',$backup,'/y'))
+   if(!(Test-Path -LiteralPath $backup -PathType Leaf)){throw 'Could not export existing vJoy service registry settings; stopping repair.'}
+   Write-Host "Saved vJoy service registry backup: $backup (manual reference only)."
+ }
 }
