@@ -1,0 +1,77 @@
+name: Publish Native Advanced preview and unpublish legacy Gremlin releases
+on:
+  push:
+    branches: ['maintenance/publish-native-010-retire-gremlin']
+    paths: ['.github/workflows/publish-native-retire-gremlin.yml']
+permissions:
+  contents: write
+concurrency:
+  group: blackreach-native-010-release-maintenance
+  cancel-in-progress: false
+jobs:
+  publish-and-retire:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 'd8f3fde0b1b7900a4b6031f5843b24dc33f16494'
+      NEW_TAG: v0.1.0-native-advanced-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'd8f3fde0b1b7900a4b6031f5843b24dc33f16494'
+          persist-credentials: false
+      - name: Confirm exact source, existing release identities and JoyToKey
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = "BlackReach-Special-ops/HOSAS-Configurator"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          for pair in "501343212:v0.10-gremlin-installer-rc:0.10" "501365580:v0.11-gremlin-installer-rc:0.11"; do
+            IFS=: read -r id tag ver <<< "$pair"
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$tag" --arg zip "BlackReach-HOSAS-Gremlin-$ver-RC.zip" '.tag_name == $tag and .prerelease and ([.assets[].name] | index($zip) != null and index($zip + ".sha256") != null)' >/dev/null
+          done
+          gh api "repos/$GH_REPO/releases/500675228" | jq -e '.tag_name == "v0.5-joytokey-rc" and (.draft|not)' >/dev/null
+      - name: Run source compiler tests and package exact preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_profiles.py
+          stem=BlackReach-HOSAS-Native-Advanced-0.1.0-Preview
+          mkdir -p dist/"$stem"
+          git archive HEAD | tar -x -C "dist/$stem"
+          (cd dist && zip -q -r "$stem.zip" "$stem" && sha256sum "$stem.zip" > "$stem.zip.sha256")
+      - name: Publish independent Native Advanced prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          stem=BlackReach-HOSAS-Native-Advanced-0.1.0-Preview
+          if gh release view "$NEW_TAG" >/dev/null 2>&1; then
+            echo 'Release exists; verify it without replacing assets.'
+          else
+            if gh api "repos/$GH_REPO/git/ref/tags/$NEW_TAG" >/dev/null 2>&1; then
+              echo 'Tag already exists without a release; refusing to reuse it.' >&2
+              exit 1
+            fi
+            gh release create "$NEW_TAG" "dist/$stem.zip" "dist/$stem.zip.sha256" --target "$SOURCE_SHA" --prerelease --title "BlackReach HOSAS Native Advanced v0.1.0 Preview" --notes "Independent BlackReach dual-VKB HOSAS profile generator. 12 manually selected Gremlin layers, 156 candidate native Star Citizen action IDs, Standard/Precision response curves, matching Gremlin and joystick-only SC XML, searchable viewer and SHA-256 records. Requires Windows x64, Python 3.10+ with Tkinter, Joystick Gremlin R16.2 and two compatible vJoy devices. Extract ZIP and run Setup.cmd. No upstream community control profiles are downloaded or required. This is source software, not a dependency auto-installer. Automated compiler checks passed; physical inputs, Windows GUI, actual Gremlin activation, LIVE game import and gameplay remain unverified. Verify hardware mapping and actual joystick slots before use. Vehicle tractor activation remains manual. See README for limitations."
+          fi
+          gh api "repos/$GH_REPO/git/ref/tags/$NEW_TAG" | jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          gh api "repos/$GH_REPO/releases/tags/$NEW_TAG" | jq -e --arg tag "$NEW_TAG" --arg zip "$stem.zip" '.tag_name == $tag and .prerelease and (.draft|not) and ([.assets[].name] | index($zip) != null and index($zip + ".sha256") != null)' >/dev/null
+      - name: Change only superseded Gremlin releases to drafts and verify assets retained
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in "501343212:v0.10-gremlin-installer-rc" "501365580:v0.11-gremlin-installer-rc"; do
+            IFS=: read -r id tag <<< "$pair"
+            before="$(gh api "repos/$GH_REPO/releases/$id")"
+            printf '%s' "$before" | jq -e --arg tag "$tag" '.tag_name == $tag and .prerelease' >/dev/null
+            if printf '%s' "$before" | jq -e '.draft == false' >/dev/null; then
+              gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=true >/dev/null
+            fi
+            after="$(gh api "repos/$GH_REPO/releases/$id")"
+            printf '%s' "$after" | jq -e --arg tag "$tag" '.tag_name == $tag and .draft' >/dev/null
+            test "$(printf '%s' "$before" | jq -c '[.assets[] | {id,name,size}]|sort_by(.id)')" = "$(printf '%s' "$after" | jq -c '[.assets[] | {id,name,size}]|sort_by(.id)')"
+            test "$(printf '%s' "$before" | jq -c '[.name,.body]')" = "$(printf '%s' "$after" | jq -c '[.name,.body]')"
+            echo "Unpublished $tag; assets, notes and tag retained."
+          done
+          gh api "repos/$GH_REPO/releases/500675228" | jq -e '.tag_name == "v0.5-joytokey-rc" and (.draft|not)' >/dev/null
