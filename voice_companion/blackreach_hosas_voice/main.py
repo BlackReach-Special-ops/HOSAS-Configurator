@@ -13,6 +13,78 @@ from skills.skill_base import Skill, tool, command_action
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BlackReach-HOSAS" / "VoiceCompanion"
 ROLES = ("Pilot", "Navigation", "Mining", "Salvage", "Tractor", "Turret")
 MODES = {m for r in ROLES for m in (r, r + " Shift")}
+QUIET_CONTEXTS = {"on_foot", "eva", "dead", "downed"}
+SEATED_CONTEXTS = {"ship", "turret", "ground_vehicle"}
+OPERATOR_LABELS = {
+    "flight": "flight", "combat": "combat", "turret": "turret",
+    "missile": "missile", "scanning": "scanning", "mining": "mining",
+    "quantum_navigation": "quantum navigation", "refuel": "refuelling",
+    "salvage": "salvage",
+}
+
+
+def gameplay_context(wingman):
+    """Read only the public Wingman AI 3.3.4 telemetry facade.
+
+    The situation tracker debounces transitions; require explicit current
+    locomotion before suppressing announcements or reporting a vehicle context.
+    Missing telemetry, unsupported fields and ambiguous seats stay unknown.
+    """
+    try:
+        telemetry = wingman.sc_telemetry
+        if not telemetry.live:
+            return "unknown", None
+        state = telemetry.state()
+        situation = telemetry.situation()
+        if not isinstance(state, dict) or not isinstance(situation, dict):
+            return "unknown", None
+        player = state.get("player")
+        if not isinstance(player, dict):
+            return "unknown", None
+        life = situation.get("life")
+        if life in ("dead", "downed"):
+            return life, None
+        locomotion = player.get("locomotion")
+        if locomotion in ("on_foot", "eva"):
+            return locomotion, None
+        if locomotion != "seated":
+            return "unknown", None
+        mode = situation.get("mode")
+        if mode not in SEATED_CONTEXTS:
+            return "seated_unknown", None
+        vehicle = state.get("vehicle")
+        # A retained ship verdict can outlive the ship readouts during egress.
+        # Ground rovers can legitimately have no vehicle readouts.
+        if mode == "ship" and not vehicle:
+            return "seated_unknown", None
+        if mode == "ship" and isinstance(vehicle, dict) and vehicle.get("type") in ("ground", "gravlev", "boat"):
+            return "seated_unknown", None
+        if mode == "ground_vehicle" and isinstance(vehicle, dict) and vehicle.get("type") == "spaceship":
+            return "seated_unknown", None
+        operator = OPERATOR_LABELS.get(player.get("operator_mode")) if mode == "ship" else None
+        return mode, operator
+    except Exception:
+        # Telemetry is an optional convenience, never a control dependency.
+        return "unknown", None
+
+
+def gameplay_report(wingman):
+    context, operator = gameplay_context(wingman)
+    descriptions = {
+        "on_foot": "Star Citizen reports you are on foot.",
+        "eva": "Star Citizen reports you are in EVA.",
+        "dead": "Star Citizen reports your character is dead.",
+        "downed": "Star Citizen reports your character is incapacitated.",
+        "ship": "Star Citizen reports you are seated in a ship.",
+        "turret": "Star Citizen reports turret gameplay.",
+        "ground_vehicle": "Star Citizen reports ground vehicle gameplay.",
+        "seated_unknown": "Star Citizen reports you are seated, but the vehicle or station is not confirmed.",
+        "unknown": "Live Star Citizen gameplay context is unavailable or unclear.",
+    }
+    result = descriptions[context]
+    if operator:
+        result += f" The ship operator mode is {operator}."
+    return result
 
 
 def read_state():
@@ -54,6 +126,7 @@ class BlackReachHosasVoice(Skill):
         self.enabled = True
         self.last_seen = None
         self.pending = None
+        self.resume_on_seat = False
         self.lock = asyncio.Lock()
         self.monitor = asyncio.create_task(self.watch())
 
@@ -70,7 +143,15 @@ class BlackReachHosasVoice(Skill):
         while True:
             await asyncio.sleep(0.15)
             try:
+                context, _ = gameplay_context(self.wingman)
                 s = read_state()
+                if context in QUIET_CONTEXTS:
+                    # Consume current revisions while quiet: never replay the
+                    # on-foot history when a seat becomes active.
+                    self.resume_on_seat = True
+                    self.last_seen = (s["session"], s["revision"]) if s else None
+                    self.pending = None
+                    continue
                 if not s:
                     self.last_seen = None
                     self.pending = None
@@ -78,15 +159,33 @@ class BlackReachHosasVoice(Skill):
                 key = (s["session"], s["revision"])
                 if key != self.last_seen:
                     self.last_seen = key
-                    self.pending = (key, s["mode"]) if s.get("origin") != "voice" else None
+                    self.pending = (key, s["mode"], False) if s.get("origin") != "voice" else None
+                if context in SEATED_CONTEXTS and self.resume_on_seat:
+                    self.resume_on_seat = False
+                    # Report the current actual layer once, even if unchanged
+                    # while away from the seat; this is not a mode switch.
+                    self.pending = (key, s["mode"], True) if self.enabled else None
                 if self.enabled and self.pending:
-                    # Do not queue old announcements behind speech; retry only
-                    # the newest confirmed state when the voice is available.
-                    key, mode = self.pending
+                    # Recheck both sources immediately before speech. Do not
+                    # queue old announcements when the pilot dismounts.
+                    key, mode, resumed = self.pending
                     current = read_state()
+                    current_context, _ = gameplay_context(self.wingman)
+                    if current_context in QUIET_CONTEXTS:
+                        self.resume_on_seat = True
+                        self.pending = None
+                        continue
+                    if resumed and current_context not in SEATED_CONTEXTS:
+                        # A seating announcement requires confirmed seating.
+                        self.resume_on_seat = True
+                        self.pending = None
+                        continue
                     if current and key == (current["session"], current["revision"]):
-                        if await self.wingman.tts.speak(label(mode), priority=SpeechPriority.BACKGROUND):
+                        text = f"{mode} controls are active." if resumed else label(mode)
+                        if await self.wingman.tts.speak(text, priority=SpeechPriority.BACKGROUND):
                             self.pending = None
+                    else:
+                        self.pending = None
                 elif not self.enabled:
                     self.pending = None
             except asyncio.CancelledError:
@@ -135,18 +234,23 @@ class BlackReachHosasVoice(Skill):
                     except OSError:
                         pass
 
-    @tool(description="Query or change the BlackReach HOSAS controller layer, list roles, or toggle announcements. Does not change the Star Citizen ship mode.", summarize=True)
+    @tool(description="Query or change the BlackReach HOSAS controller layer, list roles, toggle announcements, or query live Star Citizen gameplay context. Does not change the Star Citizen ship mode.", summarize=True)
     @command_action(label="BlackReach HOSAS controls", respond="speak")
-    async def hosas_control(self, action: Literal["status", "switch", "default", "list", "announcements_on", "announcements_off"], mode: str = "") -> str:
-        """Operate BlackReach controller layers only.
+    async def hosas_control(self, action: Literal["status", "switch", "default", "list", "announcements_on", "announcements_off", "gameplay_status"], mode: str = "") -> str:
+        """Operate controller layers or read live gameplay context.
         Args:
-            action: status, switch, default, list, announcements_on, or announcements_off.
+            action: status, switch, default, list, announcements_on, announcements_off, or gameplay_status.
             mode: Base role for switch (Pilot, Navigation, Mining, Salvage, Tractor, Turret).
         """
+        if action == "gameplay_status":
+            return gameplay_report(self.wingman)
         if action in ("announcements_on", "announcements_off"):
             self.enabled = action == "announcements_on"
             self.pending = None
-            return f"HOSAS automatic announcements {'enabled' if self.enabled else 'disabled'}."
+            message = f"HOSAS automatic announcements {'enabled' if self.enabled else 'disabled'}."
+            if self.enabled and gameplay_context(self.wingman)[0] in QUIET_CONTEXTS:
+                message += " They remain paused until you leave the current on-foot or incapacitated context."
+            return message
         s = read_state()
         if not s:
             return "HOSAS mode is unavailable. Activate the BlackReach Voice Gremlin profile."

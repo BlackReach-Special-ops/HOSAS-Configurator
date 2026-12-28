@@ -10,6 +10,7 @@ import types
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 import build_profiles as b
 from test_profiles import GL, GR
 from voice_companion import install
@@ -100,6 +101,21 @@ class TestInstall(unittest.TestCase):
             main.write_text("custom")
             with self.assertRaises(FileExistsError):install.install_skill(root)
             self.assertEqual(main.read_text(),"custom")
+    def test_upgrade_recognised_v010(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            target=root/"custom_skills"/install.NAME
+            target.mkdir(parents=True)
+            old_zip=Path(__file__).parent/"downloads/BlackReach-HOSAS-Voice-Companion-v0.1.0.zip"
+            with ZipFile(old_zip) as z:
+                for file in install.V010_HASHES:
+                    (target/file).write_bytes(z.read(install.NAME+"/"+file))
+            self.assertIn("upgraded to 0.2.0",install.install_skill(root))
+            backups=list((root/"BlackReach-HOSAS-Backups").iterdir())
+            self.assertEqual(len(backups),1)
+            self.assertIn(b"version: 0.1.0",(backups[0]/"default_config.yaml").read_bytes())
+            self.assertIn(b"version: 0.2.0",(target/"default_config.yaml").read_bytes())
+            self.assertIn("already installed",install.install_skill(root))
     def test_optional_bundle_keeps_game_xml(self):
         with tempfile.TemporaryDirectory() as tmp:
             args=types.SimpleNamespace(left_guid=GL,right_guid=GR,hardware=None,catalog=None,accept_reference=True,
@@ -179,6 +195,98 @@ class TestRuntime(unittest.IsolatedAsyncioTestCase):
         self.mm.current=types.SimpleNamespace(name="Pilot",is_temporary=False)
         await asyncio.sleep(.25)
         self.assertEqual(self.spoken.count("Default pilot controls restored."),2)
+    def set_gameplay(self, locomotion, mode, operator=None, life=None, vehicle=None, live=True):
+        self.skill.wingman.sc_telemetry=types.SimpleNamespace(
+            live=live, state=lambda:{"player":{"locomotion":locomotion,"operator_mode":operator},"vehicle":vehicle},
+            situation=lambda:{"mode":mode,"life":life})
+
+    async def test_on_foot_eva_and_resume_current_once(self):
+        self.set_gameplay("on_foot","ship")  # tracked verdict can lag behind dismount
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.mm.current=types.SimpleNamespace(name="Mining",is_temporary=False)
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.assertIn("Mining",await self.skill.hosas_control("status"))
+        self.assertIn("on foot",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("eva","on_foot")
+        self.mm.current=types.SimpleNamespace(name="Salvage",is_temporary=False)
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.assertIn("EVA",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("seated","on_foot")  # seat still ambiguous
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.set_gameplay("seated","ship","salvage",vehicle={"type":"spaceship"})
+        await asyncio.sleep(.4)
+        self.assertEqual(self.spoken,["Salvage controls are active."])
+        self.assertIn("operator mode is salvage",await self.skill.hosas_control("gameplay_status"))
+        self.assertEqual(self.mm.current.name,"Salvage")
+
+    async def test_manual_voice_works_on_foot(self):
+        self.set_gameplay("on_foot","on_foot")
+        self.assertIn("Mining controls activated",await self.skill.hosas_control("switch","Mining"))
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.assertEqual(self.mm.current.name,"Mining")
+        self.assertIn("paused",await self.skill.hosas_control("announcements_on"))
+
+    async def test_explicit_disabled_stays_disabled_on_boarding(self):
+        self.set_gameplay("on_foot","on_foot")
+        await asyncio.sleep(.2)
+        await self.skill.hosas_control("announcements_off")
+        self.set_gameplay("seated","turret",vehicle={"type":"spaceship"})
+        await asyncio.sleep(.3)
+        self.mm.current=types.SimpleNamespace(name="Turret",is_temporary=False)
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.assertIn("turret gameplay",await self.skill.hosas_control("gameplay_status"))
+
+    async def test_telemetry_loss_falls_back_without_replaying(self):
+        self.set_gameplay("on_foot","on_foot")
+        await asyncio.sleep(.25)
+        self.set_gameplay("on_foot","on_foot",live=False)
+        await asyncio.sleep(.25)
+        self.assertFalse(self.spoken)
+        self.mm.current=types.SimpleNamespace(name="Mining",is_temporary=False)
+        await asyncio.sleep(.25)
+        self.assertEqual(self.spoken,["Mining controls activated."])
+        self.assertIn("unavailable",await self.skill.hosas_control("gameplay_status"))
+        self.assertIn("Mining",await self.skill.hosas_control("status"))
+
+    async def test_gameplay_queries_independent_of_bridge(self):
+        self.set_gameplay("seated","ground_vehicle")
+        self.assertIn("ground vehicle",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("seated","ship","refuel",vehicle={"type":"spaceship"})
+        self.assertIn("refuelling",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("seated","ship","mining")  # no ship readouts
+        self.assertIn("not confirmed",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("unspecified","on_foot")
+        self.assertIn("unavailable",await self.skill.hosas_control("gameplay_status"))
+        self.set_gameplay("on_foot","on_foot",life="downed")
+        self.listener.gremlin_active=False
+        (self.bridge.ROOT/"state.json").unlink()
+        self.assertIn("incapacitated",await self.skill.hosas_control("gameplay_status"))
+        self.assertIn("unavailable",await self.skill.hosas_control("status"))
+
+    async def test_pending_speech_discarded_on_disembark(self):
+        self.set_gameplay("seated","ship","flight",vehicle={"type":"spaceship"})
+        async def busy(text,**kwargs):return False
+        self.skill.wingman.tts.speak=busy
+        self.mm.current=types.SimpleNamespace(name="Mining",is_temporary=False)
+        await asyncio.sleep(.25)
+        self.assertIsNotNone(self.skill.pending)
+        self.set_gameplay("on_foot","ship")
+        await asyncio.sleep(.25)
+        self.assertIsNone(self.skill.pending)
+        async def say(text,**kwargs):
+            self.spoken.append(text)
+            return True
+        self.skill.wingman.tts.speak=say
+        self.set_gameplay("seated","ground_vehicle")
+        await asyncio.sleep(.35)
+        self.assertEqual(self.spoken,["Mining controls are active."])
+
     async def test_stale_state_refuses(self):
         self.listener.gremlin_active=False
         await asyncio.sleep(1.3)

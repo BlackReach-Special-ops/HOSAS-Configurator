@@ -14,9 +14,9 @@
 - Shapes both the Gremlin XML and the Star Citizen joystick-only layout from one source of truth, with 156 candidate native action identifiers, a searchable offline viewer, a hardware-map file and SHA-256 verification records. The compiler does not overwrite existing output folders or change active actionmaps, other mappings or driver configuration.
 - Mode selection is **manual**, not telemetry driven. Gremlin modes do not switch the game's mining/salvage/NAV/SCM mode. Release inputs before switching layers; select the appropriate game mode separately.
 
-## Optional Wingman AI Voice Companion — 0.1.0 experimental
+## Optional Wingman AI Voice Companion — 0.2.0 experimental
 
-The installer can generate a separate voice-enabled Gremlin profile and automatically copy the Wingman AI skill when its current-user installation is detected. Physical role/Shift transitions are announced; voice can query, list, switch base roles, return to Pilot and toggle announcements. The original bindings and SC XML remain unchanged. Enable the skill on one Star Citizen Wingman after restarting Wingman AI. See [Voice Companion installation, commands and hardware test](voice_companion/README.md). No dedicated refuelling layer exists in the current profile.
+The installer can generate a separate voice-enabled Gremlin profile and automatically copy the Wingman AI skill when its current-user installation is detected. Physical role/Shift transitions are announced; voice can query, list, switch base roles, return to Pilot and toggle announcements. Optional Wingman AI telemetry pauses announcements on foot/EVA and resumes them on confirmed seating; gameplay context is queryable independently. No automatic layer changes. The original bindings and SC XML remain unchanged. Enable the skill on one Star Citizen Wingman after restarting Wingman AI. See [Voice Companion installation, commands and hardware test](voice_companion/README.md). No dedicated refuelling layer exists in the current profile. [Download standalone Voice Companion 0.2.0](downloads/BlackReach-HOSAS-Voice-Companion-v0.2.0.zip); existing 0.1.0 users can run its Update-Voice.cmd.
 
 ## Requirements
 

@@ -3,6 +3,7 @@
 No modification of active game mappings, drivers or existing source profile.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,12 @@ NAME = "blackreach_hosas_voice"
 VOICE_XML = "BlackReach-Native-Advanced-Voice-Gremlin.xml"
 ROLES = ("Pilot", "Navigation", "Mining", "Salvage", "Tractor", "Turret")
 MODES = {m for r in ROLES for m in (r, r + " Shift")}
+# Exact immutable files from the published 0.1.0 GitHub package.
+V010_HASHES = {
+    "main.py": "0387759f26e6c9d40c81afd7f3825b049a07a57a244b83d7c34254d64179be21",
+    "default_config.yaml": "41d9fe875bf751effb8f16c7d704e9e1e0a2f80079c44a2d78b1d1f9cad74504",
+    "logo.png": "87257d3d8c1c633f4c00607ca3c89a020a93564a1fc66fa439ba6aab1c9218bc",
+}
 
 
 def wingman_root():
@@ -27,21 +34,40 @@ def wingman_root():
 
 
 def install_skill(root):
-    """Does not overwrite a user's custom skill or configuration."""
+    """Upgrade only known unmodified 0.1.0 files with a separate backup."""
     target = root / "custom_skills" / NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     source = HERE / NAME
     files = ("main.py", "default_config.yaml", "logo.png")
+    upgrading = False
     if target.exists():
         if target.is_dir() and all((target / f).is_file() and
                 (target / f).read_bytes() == (source / f).read_bytes() for f in files):
             return "Wingman AI skill already installed."
-        raise FileExistsError("A different BlackReach voice skill exists. Back it up and remove its folder before installing this version.")
+        if (target.is_dir() and not target.is_symlink()
+                and {p.name for p in target.iterdir()} <= set(files) | {"__pycache__"}
+                and all((target / f).is_file() and not (target / f).is_symlink()
+                        and hashlib.sha256((target / f).read_bytes()).hexdigest() == V010_HASHES[f]
+                        for f in files)):
+            upgrading = True
+        else:
+            raise FileExistsError("A different or customised BlackReach voice skill exists. Back it up and remove its folder before installing this version.")
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         stage = Path(tmp) / NAME
         stage.mkdir()
         for name in files:
             shutil.copyfile(source / name, stage / name)
+        if upgrading:
+            backup = root / "BlackReach-HOSAS-Backups" / (NAME + "-0.1.0-" + uuid.uuid4().hex)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            target.rename(backup)
+            try:
+                stage.rename(target)
+            except OSError:
+                if not target.exists():
+                    backup.rename(target)
+                raise
+            return f"Wingman AI skill upgraded to 0.2.0; previous files backed up at {backup}. Restart Wingman AI."
         stage.rename(target)
     return f"Wingman AI skill installed: {target}. Restart Wingman AI and enable it on your Star Citizen Wingman."
 
