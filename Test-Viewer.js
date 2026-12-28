@@ -1,6 +1,6 @@
 // Offline DOM smoke test: no network, hardware or browser required.
 const fs=require('node:fs'), crypto=require('node:crypto'), vm=require('node:vm'), assert=require('node:assert/strict');
-const html=fs.readFileSync(__dirname+'/Binding-Viewer.html','utf8');
+const html=fs.readFileSync(__dirname+'/Binding-Viewer.html','utf8').replace(/\r\n/g,'\n');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const payload=script.match(/const data=(.*?);\n/)[1];
 assert.equal(crypto.createHash('sha256').update(payload).digest('hex'),'b59e3149b390b5c9fdf07f369f055b7dcb6d6ac4a57348f03c8b9bded4d122b4');
