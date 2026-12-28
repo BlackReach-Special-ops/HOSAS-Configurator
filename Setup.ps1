@@ -83,9 +83,10 @@ try{
    $dst=Join-Path $src $f.name
    if(!(Test-Path -LiteralPath $dst)){
      $url="https://raw.githubusercontent.com/$($manifest.repository)/$($manifest.commit)/"+[Uri]::EscapeDataString($f.name)
-     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$dst.partial"
-     if((Get-FileHash -LiteralPath "$dst.partial").Hash -ne $f.sha256){throw 'Original binding checksum mismatch.'}
-     Move-Item -LiteralPath "$dst.partial" -Destination $dst
+     $tempDownload=Join-Path $src ('download-'+[guid]::NewGuid().ToString('N')+'.tmp')
+     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tempDownload
+     if((Get-FileHash -LiteralPath $tempDownload).Hash -ne $f.sha256){throw 'Original binding checksum mismatch.'}
+     Move-Item -LiteralPath $tempDownload -Destination $dst
    }
    if((Get-FileHash -LiteralPath $dst).Hash -ne $f.sha256){throw "Source checksum mismatch: $dst"}
  }

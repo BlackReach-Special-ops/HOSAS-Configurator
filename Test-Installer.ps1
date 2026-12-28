@@ -16,7 +16,9 @@ try{
  foreach($f in $manifest.files){
    $dst=Join-Path $dir $f.name
    $url="https://raw.githubusercontent.com/$($manifest.repository)/$($manifest.commit)/"+[Uri]::EscapeDataString($f.name)
-   Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $dst
+   $tmpFile=Join-Path $dir ('download-'+[guid]::NewGuid().ToString('N')+'.tmp')
+   Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmpFile
+   Move-Item -LiteralPath $tmpFile -Destination $dst
    if((Get-FileHash -LiteralPath $dst).Hash -ne $f.sha256){throw 'Pinned fixture hash mismatch'}
  }
  Bind-DeviceGuids (Join-Path $dir $manifest.files[0].name) (Join-Path $dir 'local.xml') '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222'
@@ -28,6 +30,17 @@ try{
  Make-Preset (Join-Path $dir $manifest.files[2].name) (Join-Path $dir 'clear.xml') 'BlackReach_Clear' 272
  [xml]$precision=Get-Content -LiteralPath (Join-Path $dir 'precision.xml') -Raw
  if(@($precision.SelectNodes('/ActionMaps/deviceoptions/option[@deadzone="0.02"]')).Count -ne 2){throw 'Precision option test failed'}
+ $checks=@(
+   [pscustomobject]@{repo='BrunnerInnovation/vJoy';tag='v2.2.2.0';pattern='(?i)^vjoy.*(?:setup|install).*\.(exe|msi)$'},
+   [pscustomobject]@{repo='nefarius/HidHide';tag='v1.5.230.0';pattern='(?i)^HidHide.*\.(exe|msi)$'},
+   [pscustomobject]@{repo='WhiteMagic/JoystickGremlin';tag='Release_16.2';pattern='^Joystick\.Gremlin\.R16\.2\.zip$'}
+ )
+ foreach($c in $checks){
+   $rel=Invoke-RestMethod -Headers @{'User-Agent'='BlackReach-CI';Accept='application/vnd.github+json'} -Uri "https://api.github.com/repos/$($c.repo)/releases/tags/$($c.tag)"
+   $found=@($rel.assets|Where-Object{$_.name -match $c.pattern})
+   if($found.Count -ne 1){throw "Release asset selector mismatch for $($c.repo): $($rel.assets.name -join ', ')"}
+   Write-Host "Official asset: $($c.repo) / $($found[0].name)"
+ }
  # Compile the device probe but do not access hardware.
  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DeviceProbe.cs') -Raw) -Language CSharp -OutputAssembly (Join-Path $dir 'probe.exe') -OutputType ConsoleApplication
  Write-Host 'PASS: all PowerShell parsed; role/report checks; pinned profiles; GUID substitution; isolated presets; precision delta; device probe compiled.'
