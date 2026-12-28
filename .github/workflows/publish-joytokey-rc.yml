@@ -1,0 +1,36 @@
+name: Publish JoyToKey v0.5 RC
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-joytokey-rc.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a3d918121165919d089d73e5b2b061d84faab2e
+          persist-credentials: false
+      - name: Package pinned JoyToKey candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/BlackReach-HOSAS-Configurator-0.5
+          git archive HEAD | tar -x -C dist/BlackReach-HOSAS-Configurator-0.5
+          (cd dist && zip -q -r BlackReach-HOSAS-Configurator-0.5-RC.zip BlackReach-HOSAS-Configurator-0.5)
+          (cd dist && sha256sum BlackReach-HOSAS-Configurator-0.5-RC.zip > BlackReach-HOSAS-Configurator-0.5-RC.zip.sha256)
+      - name: Publish prerelease without replacing any existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.5-joytokey-rc
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'Already published; no replacement.'
+            exit 0
+          fi
+          gh release create "$tag" dist/BlackReach-HOSAS-Configurator-0.5-RC.zip dist/BlackReach-HOSAS-Configurator-0.5-RC.zip.sha256 --target 0a3d918121165919d089d73e5b2b061d84faab2e --prerelease --title "HOSAS JoyToKey 0.5 RC" --notes "Pinned original BuzzKiller 5.0v2-based candidate. Extract ZIP, obtain the exact upstream profile files, run Setup.cmd. Windows and LIVE hardware validation pending. Separate from the Gremlin edition and Steam Controller."
