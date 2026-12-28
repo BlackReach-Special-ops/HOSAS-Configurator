@@ -1,0 +1,18 @@
+{
+  "commit": "e784de24d82ed1c3002fd94b8f0fa9feb7a64e00",
+  "repository": "Subs-Curated-Bindings/VKB-Dual-GladiatorNXT",
+  "files": [
+    {
+      "name": "Joystick Gremlin Profile [ENH][NXT][4.10.0][LIVE][R15].xml",
+      "sha256": "3565ac5f72dd0a1c05ef4779c75c49bac328184062a19c49040f5af925ac24f4"
+    },
+    {
+      "name": "layout_ENH_NXT_410_LIVE_exported.xml",
+      "sha256": "9e9a8fb2d6efe9ecec84207fe752bd3bc04436e2d4373f41ab4c5f834edcf2be"
+    },
+    {
+      "name": "layout_SUB_Clear_Bindings_410_exported.xml",
+      "sha256": "a82fe26fcc38022ab208d488585af51fc6d94f35844869ba4c805dd078eb9f97"
+    }
+  ]
+}
