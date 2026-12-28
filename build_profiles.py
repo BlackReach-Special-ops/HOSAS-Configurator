@@ -219,9 +219,18 @@ def write_package(args):
                  "available_actions":len(required_keys()-missing),"missing_actions":sorted(missing),"virtual_buttons":{side:max((i for s,i in outputs.values() if s==side),default=0) for side in SIDES},
                  "caution":"Experimental; real Gremlin, hardware, game import and gameplay not validated.",
                  "sha256":{name:hashlib.sha256(value).hexdigest() for name,value in data.items()}}
+    if getattr(args,"voice",False):
+        from voice_companion.install import voice_files
+        voice=voice_files(data["BlackReach-Native-Advanced-Gremlin.xml"],dest/"Voice-Companion")
+        for name,value in voice.items():
+            data["Voice-Companion/"+name]=value
+            report_data["sha256"]["Voice-Companion/"+name]=hashlib.sha256(value).hexdigest()
+        report_data["voice_companion"]="Optional separate Gremlin profile; Wingman AI skill installation is separate."
     data["Verification.json"]=json.dumps(report_data,indent=2).encode()
     dest.mkdir(parents=True)
-    for name,value in data.items():(dest/name).write_bytes(value)
+    for name,value in data.items():
+        (dest/name).parent.mkdir(parents=True,exist_ok=True)
+        (dest/name).write_bytes(value)
     print(f"Generated {len(data)} files in {dest}\nCommands available: {report_data['available_actions']}; omitted: {len(missing)}. No game settings changed.")
     print("Required vJoy buttons by device:",report_data["virtual_buttons"])
     return report_data
@@ -232,6 +241,7 @@ def main():
     p.add_argument("--hardware",type=Path);p.add_argument("--out",required=True)
     p.add_argument("--curve",choices=["standard","precision"],default="standard")
     p.add_argument("--left-slot",type=int,default=1);p.add_argument("--right-slot",type=int,default=2)
+    p.add_argument("--voice",action="store_true",help="Generate an additional voice-enabled Gremlin profile")
     args=p.parse_args()
     try:write_package(args)
     except (ValueError,OSError,KeyError,ET.ParseError) as e:

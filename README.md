@@ -14,6 +14,10 @@
 - Shapes both the Gremlin XML and the Star Citizen joystick-only layout from one source of truth, with 156 candidate native action identifiers, a searchable offline viewer, a hardware-map file and SHA-256 verification records. The compiler does not overwrite existing output folders or change active actionmaps, other mappings or driver configuration.
 - Mode selection is **manual**, not telemetry driven. Gremlin modes do not switch the game's mining/salvage/NAV/SCM mode. Release inputs before switching layers; select the appropriate game mode separately.
 
+## Optional Wingman AI Voice Companion — 0.1.0 experimental
+
+The installer can generate a separate voice-enabled Gremlin profile and automatically copy the Wingman AI skill when its current-user installation is detected. Physical role/Shift transitions are announced; voice can query, list, switch base roles, return to Pilot and toggle announcements. The original bindings and SC XML remain unchanged. Enable the skill on one Star Citizen Wingman after restarting Wingman AI. See [Voice Companion installation, commands and hardware test](voice_companion/README.md). No dedicated refuelling layer exists in the current profile.
+
 ## Requirements
 
 Windows 10/11 x64 target; Python 3.10+ with Tkinter (official Python installer), Joystick Gremlin **R16.2** (profile format v14), vJoy **2.1.9.1** or a compatible verified pair of virtual devices: ID 1 (left) and 2 (right), X/Y/Z enabled, at least 64 and 84 buttons respectively. Configure distinct device capabilities, e.g. 128 and 127 buttons. This source preview intentionally does **not** install or alter vJoy/HidHide/Gremlin, request admin rights, hide hardware or overwrite earlier BlackReach installs. Existing working compatible dependencies may be reused. If you need dependency setup, follow original vendor documentation; do not run remappers together or use the legacy profile installer just to obtain this independent profile.
@@ -36,7 +40,7 @@ Supply two actual local DirectInput UUIDs, native action catalog (recommended), 
 py -3 build_profiles.py --left-guid LEFT-GUID --right-guid RIGHT-GUID --catalog C:\path\to\defaultProfile.xml --out C:\new\BlackReach-Preview
 ```
 
-Optional: --hardware path/to/map.json, --curve precision, --left-slot 3 --right-slot 4; --accept-reference instead of --catalog if deliberately testing historical IDs. Update the output folder for each run.
+Optional: --voice to generate the separate Voice Companion profile; --hardware path/to/map.json, --curve precision, --left-slot 3 --right-slot 4; --accept-reference instead of --catalog if deliberately testing historical IDs. Update the output folder for each run.
 
 ## Validation and limitations
 

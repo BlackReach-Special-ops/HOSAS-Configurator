@@ -1,0 +1,18 @@
+module: skills.blackreach_hosas_voice.main
+api_version: 3
+name: BlackReachHosasVoice
+display_name: BlackReach HOSAS Voice Companion
+author: BlackReach Special Ops
+version: 0.1.0
+tags: [Utility, Gaming]
+platforms: [windows]
+auto_activate: true
+discoverable_by_default: false
+description:
+  en: "Announce, query and switch BlackReach Native Advanced HOSAS controller layers using live Joystick Gremlin feedback. Never changes the ship's in-game mode."
+discovery_keywords: [HOSAS, controller mode, modifier, mining controls, salvage controls, navigation controls, tractor controls, turret controls, pilot controls, mode announcements]
+prompt: |
+  For BlackReach HOSAS modifier questions use hosas_control. "What mode am I in?" means HOSAS controller status when the user is discussing HOSAS.
+  Use switch with an installed role, default for flight controls, list for available roles, and announcements_on/off for announcement preferences.
+  Do not interpret a HOSAS request as an in-game mode change. Never invent a role or report success without the tool result.
+  Shift layers are physical hold-only.

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import build_profiles as b
+from voice_companion.install import wingman_root, install_skill, VOICE_XML
 
 def probe():
     if os.name!="nt":return []
@@ -31,7 +32,7 @@ def probe():
 
 def run():
     root=tk.Tk();root.title("BlackReach Native Advanced — experimental profile setup")
-    root.geometry("825x570");root.minsize(650,500)
+    root.geometry("825x640");root.minsize(650,570)
     frame=ttk.Frame(root,padding=18);frame.pack(fill="both",expand=True);frame.columnconfigure(1,weight=1)
     ttk.Label(frame,text="BlackReach Native Advanced",font=("Segoe UI",18,"bold")).grid(row=0,column=0,columnspan=3,sticky="w")
     ttk.Label(frame,text="Original 12-layer dual-VKB controller profile generator. No active game settings or drivers are changed.",wraplength=730).grid(row=1,column=0,columnspan=3,sticky="w",pady=(0,12))
@@ -80,6 +81,10 @@ def run():
     ttk.Label(frame,textvariable=status,wraplength=730).grid(row=12,column=0,columnspan=3,sticky="w",pady=10)
     accept=tk.BooleanVar(value=False)
     ttk.Checkbutton(frame,text="I understand that hardware positions, Gremlin activation and LIVE gameplay are not validated.",variable=accept).grid(row=13,column=0,columnspan=3,sticky="w")
+    wingman=wingman_root()
+    voice=tk.BooleanVar(value=wingman is not None)
+    ttk.Checkbutton(frame,text="Include Wingman AI Voice Companion (optional, adds a separate Gremlin profile)",variable=voice).grid(row=14,column=0,columnspan=3,sticky="w")
+    ttk.Label(frame,text="Wingman AI detected; skill will be copied automatically." if wingman else "Wingman AI not detected; voice profile can still be generated for later installation.").grid(row=15,column=0,columnspan=3,sticky="w")
     def build():
         if not accept.get():
             messagebox.showwarning("Experimental preview","Confirm the testing limitation.");return
@@ -87,14 +92,21 @@ def run():
             args=SimpleNamespace(left_guid=discovered.get(values["L"].get(),values["L"].get()),
                right_guid=discovered.get(values["R"].get(),values["R"].get()),catalog=values["catalog"].get() or None,
                accept_reference=historical.get(),hardware=values["hardware"].get() or None,
-               out=values["out"].get(),curve=values["curve"].get(),left_slot=int(values["lslot"].get()),right_slot=int(values["rslot"].get()))
+               out=values["out"].get(),curve=values["curve"].get(),left_slot=int(values["lslot"].get()),right_slot=int(values["rslot"].get()),voice=voice.get())
             if not args.out.strip():raise ValueError("Choose a new output directory")
             r=b.write_package(args)
             status.set(f"Generated {r['available_actions']} candidate native actions; {len(r['missing_actions'])} omitted. See Verification.json.")
-            messagebox.showinfo("Profiles generated","Read README.md before manually loading the Gremlin profile and importing the joystick-only SC XML. Do not run another remapper alongside it.")
+            voice_status=""
+            if args.voice:
+                voice_status="\n\nLoad the Voice-Companion/"+VOICE_XML+" instead of the regular Gremlin XML."
+                if wingman:
+                    try:voice_status+="\n"+install_skill(wingman)
+                    except OSError as e:voice_status+="\nSkill installation stopped: "+str(e)
+                else:voice_status+="\nInstall the skill later using voice_companion/Install-Voice.cmd --skill-only."
+            messagebox.showinfo("Profiles generated","Read README.md before manually loading the Gremlin profile and importing the joystick-only SC XML. Do not run another remapper alongside it."+voice_status)
             if os.name=="nt":os.startfile(str(Path(args.out).resolve()))
         except Exception as e:messagebox.showerror("Stopped without completing setup",str(e))
-    ttk.Button(frame,text="Generate profiles",command=build).grid(row=14,column=1,sticky="w",pady=8,padx=8)
+    ttk.Button(frame,text="Generate profiles",command=build).grid(row=16,column=1,sticky="w",pady=8,padx=8)
     root.after(200,refresh)
     root.mainloop()
 if __name__=="__main__":run()
