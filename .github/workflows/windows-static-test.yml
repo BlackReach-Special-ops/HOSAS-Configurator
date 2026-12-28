@@ -13,3 +13,33 @@ jobs:
       - name: Check PowerShell and pinned XML transforms (no drivers)
         shell: powershell
         run: .\Test-Installer.ps1
+  publish:
+    needs: static
+    if: github.ref == 'refs/heads/release/v0.6-gremlin-installer-rc'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package release candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.6
+          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.6/
+          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.6-RC.zip BlackReach-HOSAS-Gremlin-0.6)
+          (cd dist && sha256sum BlackReach-HOSAS-Gremlin-0.6-RC.zip > BlackReach-HOSAS-Gremlin-0.6-RC.zip.sha256)
+      - name: Create prerelease (never replace an existing release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.6-gremlin-installer-rc
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; not replacing it."
+            exit 0
+          fi
+          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.6-RC.zip dist/BlackReach-HOSAS-Gremlin-0.6-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "HOSAS Gremlin Enhanced 0.6 RC" --notes "Integrated Windows online installer for Subliminal's dual VKB enhanced profile. Run Setup.cmd after extraction. Windows static tests passed; actual driver installation, physical devices and Star Citizen 5.0 gameplay remain to be verified. Third-party dependencies are retrieved from their official publishers. Steam Controller/reWASD is separate. See README and AUDIT."

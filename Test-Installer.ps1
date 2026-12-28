@@ -31,8 +31,8 @@ try{
  [xml]$precision=Get-Content -LiteralPath (Join-Path $dir 'precision.xml') -Raw
  if(@($precision.SelectNodes('/ActionMaps/deviceoptions/option[@deadzone="0.02"]')).Count -ne 2){throw 'Precision option test failed'}
  $checks=@(
-   [pscustomobject]@{repo='BrunnerInnovation/vJoy';tag='v2.2.2.0';pattern='(?i)^vjoy.*(?:setup|install).*\.(exe|msi)$'},
-   [pscustomobject]@{repo='nefarius/HidHide';tag='v1.5.230.0';pattern='(?i)^HidHide.*\.(exe|msi)$'},
+   [pscustomobject]@{repo='BrunnerInnovation/vJoy';tag='v2.2.2.0';pattern='^vJoySetup_v2\.2\.2\.0_Win10_Win11\.exe$'},
+   [pscustomobject]@{repo='nefarius/HidHide';tag='v1.5.230.0';pattern='^HidHide_1\.5\.230_x64\.exe$'},
    [pscustomobject]@{repo='WhiteMagic/JoystickGremlin';tag='Release_16.2';pattern='^Joystick\.Gremlin\.R16\.2\.zip$'}
  )
  foreach($c in $checks){

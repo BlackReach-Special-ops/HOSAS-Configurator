@@ -95,7 +95,7 @@ try{
  if(!$vjoy){
    if($state.vjoyInstallAttempt){throw 'vJoy installer previously ran but vJoyConfig was not found. Check installation before retrying.'}
    Write-Host 'Installing official vJoy 2.2.2.0. Follow the vendor installer prompts.'
-   $file=Get-ReleaseAsset 'BrunnerInnovation/vJoy' 'v2.2.2.0' '(?i)^vjoy.*(?:setup|install).*\.(exe|msi)$' $cache $true
+   $file=Get-ReleaseAsset 'BrunnerInnovation/vJoy' 'v2.2.2.0' '^vJoySetup_v2\.2\.2\.0_Win10_Win11\.exe$' $cache $true
    $state.vjoyInstallAttempt=$true;Save-State;Install-Vendor $file;Request-Reboot 'vJoy installed';return
  }
  $state.vjoy=$vjoy;Save-State
@@ -103,7 +103,7 @@ try{
  if(!$hid){
    if($state.hidInstallAttempt){throw 'HidHide installer previously ran but its CLI was not found. Check installation before retrying.'}
    Write-Host 'Installing official HidHide 1.5.230. Follow the vendor installer prompts.'
-   $file=Get-ReleaseAsset 'nefarius/HidHide' 'v1.5.230.0' '(?i)^HidHide.*\.(exe|msi)$' $cache $true
+   $file=Get-ReleaseAsset 'nefarius/HidHide' 'v1.5.230.0' '^HidHide_1\.5\.230_x64\.exe$' $cache $true
    $state.hidInstallAttempt=$true;Save-State;Install-Vendor $file;Request-Reboot 'HidHide installed';return
  }
  $state.hid=$hid;Save-State
