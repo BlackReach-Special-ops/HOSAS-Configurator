@@ -47,7 +47,7 @@ try{
  if(Test-Path -LiteralPath $statePath){$state=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}
  else {
    $state=[pscustomobject]@{version='0.6';reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
-   Write-Host 'BlackReach HOSAS - Subliminal Enhanced installer 0.6' -ForegroundColor Cyan
+   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.6 RC' -ForegroundColor Cyan
    Write-Host 'Will download official releases, install missing drivers, configure vJoy #1/#2, hide ONLY your two VKBs, prepare SC profiles and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
    if((Read-Host 'Type INSTALL to begin') -cne 'INSTALL'){return}
    Save-State

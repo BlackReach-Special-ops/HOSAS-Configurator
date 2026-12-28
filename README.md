@@ -1,8 +1,8 @@
-# BlackReach HOSAS — Gremlin Auto-Installer v0.6 RC
+# BlackReach HOSAS Advanced Installer — Gremlin Edition v0.6 RC
 
 Developed and packaged by **BlackReach Special Ops**: one integrated **Windows x64 online installer** for the dual VKB Gladiator NXT EVO Premium (left Omni, right straight). Run **Setup.cmd** from an extracted ZIP. This is independent of the BuzzKiller/JoyToKey edition. The Steam Controller and reWASD mappings are not used, altered or hidden.
 
-**Upstream credit:** Subliminal (Subs Curated Bindings) created the [VKB Enhanced 4.10 LIVE control profile](https://subs-curated-bindings.github.io/docs/joysticks/vkb-nxt-evo/) that this installer retrieves from its original source. BlackReach developed the installation automation, integration, device detection, setup, rollback and packaging. Gremlin, vJoy and HidHide are independently maintained third-party components. This is not an installer authored or endorsed by Subliminal.
+**Upstream credit:** Subliminal (Subs Curated Bindings) created the [VKB Enhanced 4.10 LIVE control profile](https://subs-curated-bindings.github.io/docs/joysticks/vkb-nxt-evo/) and documented the setup workflow. The installer retrieves the original profile from its pinned upstream source. BlackReach developed the installation automation, integration, device detection, setup, rollback and packaging. Gremlin, vJoy and HidHide are independently maintained third-party components. This is not an installer authored or endorsed by Subliminal. Upstream materials remain subject to their original rights and terms; attribution is not a redistribution licence.
 
 ### What setup does
 - Requests normal Windows administrator approval and uses official vendor installers for missing vJoy and HidHide. No firmware modifications, no driver signing bypass, no silent installation or automatic reboot.
