@@ -57,7 +57,11 @@ try{
  New-Item -ItemType Directory -Path $root -Force|Out-Null
  $log=Join-Path $root ('setup-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'.log')
  Start-Transcript -LiteralPath $log | Out-Null
- Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.9 RC'
+ Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.10 RC'
+ if(Get-Process joystick_gremlin -ErrorAction SilentlyContinue){
+   Write-Warning 'Gremlin is already running. Close it completely (including its tray icon) so setup can deploy and verify the profile. No program will be forcibly closed.'
+   [void](Read-Host 'Press Enter after closing Gremlin')
+ }
  Require-Closed
  if(![Environment]::Is64BitOperatingSystem -or ![Environment]::Is64BitProcess){throw 'Use Windows 10/11 x64 PowerShell.'}
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
@@ -65,19 +69,21 @@ try{
  $cache=Join-Path $root 'downloads'; New-Item -ItemType Directory -Path $cache -Force|Out-Null
  if(Test-Path -LiteralPath $statePath){$state=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}
  else {
-   $state=[pscustomobject]@{version='0.9';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
-   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.9 RC' -ForegroundColor Cyan
-   Write-Host 'Will download official releases, install missing drivers, configure vJoy #1/#2, hide ONLY your two VKBs, prepare SC profiles and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
+   $state=[pscustomobject]@{version='0.10';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
+   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.10 RC' -ForegroundColor Cyan
+   Write-Host 'Will deploy and verify the Gremlin XML, reuse verified Gremlin R16.2 or download its official ZIP, check existing vJoy #1/#2 and HidHide, prepare SC presets, and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
    if((Read-Host 'Type INSTALL to begin') -cne 'INSTALL'){return}
    Save-State
  }
  if($state.version -in @('0.6','0.7')){
    Write-Host "Resuming legacy $($state.version) state; preserving all existing backup and rollback records."
    $state | Add-Member -NotePropertyName vjoyRepairAttempted -NotePropertyValue $false -Force
-   $state.version='0.9';Save-State
+   $state.version='0.10';Save-State
  }
- if($state.version -eq '0.8'){Write-Host 'Resuming 0.8 state; preserving driver repair and rollback history.';$state.version='0.9';Save-State}
- if($state.version -ne '0.9'){throw 'Unknown installer state version. Do not overwrite it.'}
+ if($state.version -in @('0.8','0.9')){Write-Host "Resuming $($state.version) state; preserving driver repair and rollback history.";$state.version='0.10';Save-State}
+ if($state.version -ne '0.10'){throw 'Unknown installer state version. Do not overwrite it.'}
+ foreach($field in @('profileSha256','profileLeft','profileRight')){if(!$state.PSObject.Properties[$field]){$state | Add-Member -NotePropertyName $field -NotePropertyValue ''}}
+ Save-State
  # Save the rollback tools before any driver modifications.
  foreach($f in @('Setup.ps1','Setup.cmd','DeviceProbe.cs','source-manifest.json','InstallerCore.ps1','Rollback.ps1','Rollback.cmd','Launch.ps1','Launch.cmd','Binding-Viewer.html','COMPARE.md','README.md')){
    $from=Join-Path $PSScriptRoot $f;$to=Join-Path $root $f
@@ -125,6 +131,83 @@ try{
  Make-Preset $clear (Join-Path $presetDir 'layout_BlackReach_Gremlin_06_Clear_exported.xml') 'BlackReach_Gremlin_06_Clear' 272
  Make-Preset $base (Join-Path $presetDir 'layout_BlackReach_Gremlin_06_Standard_exported.xml') 'BlackReach_Gremlin_06_Standard' 438
  Make-Preset $base (Join-Path $presetDir 'layout_BlackReach_Gremlin_06_Precision_exported.xml') 'BlackReach_Gremlin_06_Precision' 438 $true
+ # Profile staging is independent of vJoy reconfiguration and new HidHide installation.
+ $probe=Get-Probe
+ $hid=Find-Tool (Get-HidPaths $env:ProgramFiles)
+ $probeAdded=$false
+ try{
+   if($hid){
+     $currentCloak=(Run-Tool $hid @('--cloak-state')).Trim()
+     if($currentCloak -eq '--cloak-on'){
+       if((Run-Tool $hid @('--inv-state')).Trim() -ne '--inv-off'){throw 'HidHide inverse mode is enabled. No shared settings changed.'}
+       if($probe -notin @(Get-AppPaths $hid)){
+         Run-Tool $hid @('--app-reg',$probe)|Out-Null;$probeAdded=$true
+       }
+     }elseif($currentCloak -ne '--cloak-off'){throw 'Unexpected HidHide cloak state.'}
+   }
+   $pair=Select-Physical $probe
+ }finally{if($probeAdded){Run-Tool $hid @('--app-unreg',$probe)|Out-Null}}
+ Write-Host "Detected Left: $($pair.Left.name) $($pair.Left.guid)"
+ Write-Host "Detected Right: $($pair.Right.name) $($pair.Right.guid)"
+ $profilePath=Get-GremlinProfilePath $env:USERPROFILE
+ $sourceProfile=Join-Path $src $manifest.files[0].name
+ $profileBackupDir=Join-Path $root 'profile-backups'
+ try{$profileHash=Install-VerifiedGremlinProfile $sourceProfile $profilePath $pair.Left.guid $pair.Right.guid $profileBackupDir}
+ catch{
+   if($_.Exception.Message -notlike 'PROFILE_CONFLICT:*'){throw}
+   Write-Warning "Existing BlackReach profile at $profilePath differs from the verified profile. It will be backed up if you approve replacement; other Gremlin profiles are untouched."
+   if((Read-Host 'Type REPAIRPROFILE to back up and repair this named profile, or Enter to stop') -cne 'REPAIRPROFILE'){return}
+   $profileHash=Install-VerifiedGremlinProfile $sourceProfile $profilePath $pair.Left.guid $pair.Right.guid $profileBackupDir $true
+ }
+ $state.profile=$profilePath;$state.profileSha256=$profileHash;$state.profileLeft=$pair.Left.guid;$state.profileRight=$pair.Right.guid;Save-State
+ Write-Host "Gremlin profile deployed and verified: $profilePath" -ForegroundColor Green
+ Write-Host 'Use this exact XML in Gremlin File > Load Profile if needed. It is NOT the Star Citizen Control Profile XML.'
+ $profileLink=$shell.CreateShortcut((Join-Path $desktop 'BlackReach HOSAS - Gremlin profile folder.lnk'))
+ $profileLink.TargetPath=Split-Path -Parent $profilePath;$profileLink.Save()
+
+ # Locate an existing exact R16.2 install, including portable/manual installations.
+ # Never silently switch paths after HidHide has been configured.
+ $gremlinDir=Join-Path $root 'Gremlin-R16.2'
+ if($state.hidStarted){
+   if(!(Test-GremlinFiles $state.gremlin)){throw 'The previously allow-listed Gremlin executable is missing or different. Restore it or use Rollback before selecting a new executable.'}
+ }else{
+   $existingGremlin=Find-VerifiedGremlin @(Get-GremlinCandidates $root $state.gremlin)
+   if(!$existingGremlin){
+     Write-Host 'No verified Gremlin R16.2 copy detected. If already manually extracted, paste the full path to joystick_gremlin.exe (or its containing folder).'
+     $manual=(Read-Host 'Existing Gremlin path, or Enter to download the official portable ZIP').Trim().Trim('"')
+     if($manual){
+       if(Test-Path -LiteralPath $manual -PathType Container){
+         $manualFiles=@(Get-ChildItem -LiteralPath $manual -Filter joystick_gremlin.exe -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName})
+       }else{$manualFiles=@($manual)}
+       $existingGremlin=Find-VerifiedGremlin $manualFiles
+       if(!$existingGremlin){Write-Warning 'That copy is not verified as the pinned R16.2 release. It will not be changed.'}
+     }
+   }
+   if(!$existingGremlin){
+     Write-Host 'Downloading and extracting official Joystick Gremlin R16.2 portable application (no separate setup EXE).'
+     $zip=Get-ReleaseAsset 'WhiteMagic/JoystickGremlin' 'Release_16.2' '^Joystick\.Gremlin\.R16\.2\.zip$' $cache $false 'a8005ba0a296c40348b607d7a744bffba03e69758c2ace95602d3761f14814d3'
+     $temp=Join-Path $root ('extract-'+[guid]::NewGuid().ToString('N'))
+     try{
+       Expand-Archive -LiteralPath $zip -DestinationPath $temp
+       $found=@(Get-ChildItem -LiteralPath $temp -Filter joystick_gremlin.exe -Recurse -File)
+       if($found.Count -ne 1){throw 'Unexpected Gremlin archive layout.'}
+       Assert-GremlinFiles $found[0].FullName
+       $relative=$found[0].FullName.Substring($temp.Length).TrimStart('\')
+       if(Test-Path -LiteralPath $gremlinDir){
+         $oldDir=Join-Path $root ('Gremlin-R16.2-incomplete-'+[guid]::NewGuid().ToString('N'))
+         Move-Item -LiteralPath $gremlinDir -Destination $oldDir
+         Write-Host "Preserved previous incomplete extraction: $oldDir"
+       }
+       Move-Item -LiteralPath $temp -Destination $gremlinDir
+       $existingGremlin=Join-Path $gremlinDir $relative
+     }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Recurse -Force}}
+   }else{Write-Host "Reusing verified existing Gremlin R16.2: $existingGremlin"}
+   Assert-GremlinFiles $existingGremlin
+   $state.gremlin=$existingGremlin;Save-State
+ }
+ Assert-GremlinFiles $state.gremlin
+ Write-Host "Gremlin executable verified: $($state.gremlin)" -ForegroundColor Green
+
  # Both vendor applications require the Microsoft VC++ x64 runtime.
  if(!(Test-VCRuntime)){
    if((Read-Host 'Microsoft Visual C++ x64 runtime not detected. Type RUNTIME to install from Microsoft') -cne 'RUNTIME'){return}
@@ -200,25 +283,6 @@ try{
  }
  Assert-VJoyReady $report $status
  Write-Host 'Verified both vJoy configurations and driver status.' -ForegroundColor Green
- # R16.2 is author-recommended and fixes R16 macro sequencing; use dedicated copy.
- $gremlinDir=Join-Path $root 'Gremlin-R16.2'
- if(!$state.gremlin -or !(Test-Path -LiteralPath $state.gremlin)){
-   if(!(Test-Path -LiteralPath $gremlinDir)){
-     $zip=Get-ReleaseAsset 'WhiteMagic/JoystickGremlin' 'Release_16.2' '^Joystick\.Gremlin\.R16\.2\.zip$' $cache $false 'a8005ba0a296c40348b607d7a744bffba03e69758c2ace95602d3761f14814d3'
-     if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'a8005ba0a296c40348b607d7a744bffba03e69758c2ace95602d3761f14814d3'){throw 'Gremlin pinned ZIP checksum mismatch.'}
-     $temp=Join-Path $root ('extract-'+[guid]::NewGuid().ToString('N'))
-     Expand-Archive -LiteralPath $zip -DestinationPath $temp
-     $found=@(Get-ChildItem -LiteralPath $temp -Filter joystick_gremlin.exe -Recurse -File)
-     if($found.Count -ne 1){throw 'Unexpected Gremlin archive layout.'}
-     Move-Item -LiteralPath $temp -Destination $gremlinDir
-   }
-   $found=@(Get-ChildItem -LiteralPath $gremlinDir -Filter joystick_gremlin.exe -Recurse -File)
-   if($found.Count -ne 1){throw 'Could not locate dedicated Gremlin executable.'}
-   $state.gremlin=$found[0].FullName;Save-State
- }
- Assert-GremlinFiles $state.gremlin
- # Gremlin archive exists before any new HidHide installation or cloaking.
- Write-Host "Gremlin executable: $($state.gremlin)"
  $hid=Find-Tool (Get-HidPaths $env:ProgramFiles)
  if(!$hid){
    if($state.hidStarted){throw 'Previously configured HidHide CLI missing; use vendor repair before proceeding.'}
@@ -239,14 +303,6 @@ try{
  if((Run-Tool $hid @('--inv-state')).Trim() -ne '--inv-off'){throw 'HidHide inverse mode is enabled. Installer will not change shared polarity.'}
  if(!$state.hidStarted){
    $state.hidBefore=@(Get-HiddenPaths $hid);$state.appBefore=@(Get-AppPaths $hid);$state.cloakBefore=$cloak;Save-State
-   # Probe must see physical sticks even if already cloaked; dedicated helper only, not PowerShell.
-   $probeAdded=$false
-   try{
-     if($cloak -eq '--cloak-on' -and $probe -notin $state.appBefore){
-       Run-Tool $hid @('--app-reg',$probe)|Out-Null;$probeAdded=$true
-     }
-     $pair=Select-Physical $probe
-   }finally{if($probeAdded){Run-Tool $hid @('--app-unreg',$probe)|Out-Null}}
    $groups=(Run-Tool $hid @('--dev-gaming'))|ConvertFrom-Json
    $chosen=@()
    foreach($role in @('Left','Right')){
@@ -262,8 +318,6 @@ try{
    Write-Host "Left:  $($pair.Left.name) $($pair.Left.guid) `n       $($chosen[0])"
    Write-Host "Right: $($pair.Right.name) $($pair.Right.guid) `n       $($chosen[1])"
    if((Read-Host 'Confirm these two VKB devices only. Type VKB') -cne 'VKB'){return}
-   $state.profile=Join-Path $root 'BlackReach-Gremlin-06.xml'
-   Bind-DeviceGuids (Join-Path $src $manifest.files[0].name) $state.profile $pair.Left.guid $pair.Right.guid
    Deploy-GamePresets
    Write-Host "Gremlin profile verified on disk: $($state.profile)" -ForegroundColor Green
    $state.addedDevices=@($chosen|Where-Object{$_ -notin $state.hidBefore})
@@ -278,8 +332,8 @@ try{
  foreach($d in $state.addedDevices){if($d -notin @(Get-HiddenPaths $hid)){throw 'Expected VKB cloak entry missing.'}}
  if($state.gremlin -notin @(Get-AppPaths $hid)){throw 'Gremlin allow-list entry missing.'}
  if(!(Test-Path -LiteralPath $state.profile -PathType Leaf)){throw 'Gremlin profile missing; run Rollback before reconfiguring.'}
- [xml]$profileCheck=Get-Content -LiteralPath $state.profile -Raw
- if($profileCheck.DocumentElement.Name -ne 'profile'){throw 'Invalid installed Gremlin profile.'}
+ Assert-LocalGremlinProfile $state.profile $state.profileLeft $state.profileRight
+ if((Get-FileHash -LiteralPath $state.profile).Hash -ne $state.profileSha256){throw 'Installed Gremlin profile changed during setup.'}
  # Verify actual visibility from a normal DirectInput process; vJoy must remain visible.
  $visible=Run-Tool $probe @()
  if($visible -match '(?i)VKBsim\s+Gladiator\s+EVO'){throw 'At least one raw VKB remains visible. Setup is incomplete; use Rollback if needed.'}
@@ -293,12 +347,14 @@ try{
    $link.Arguments=if($entry[0] -eq 'BlackReach HOSAS - Startup settings'){'-ManageStartup'}else{''}
    $link.Save()
  }
+ $state.completed=$false;Save-State
+ Write-Host 'Deployment files verified. Launch and profile load check pending; no active Star Citizen XML changed.'
+ Write-Host 'Starting Joystick Gremlin with the installed profile and requesting activation...'
+ & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Launch.ps1') -SetupCheck
+ if($LASTEXITCODE -ne 0){$state.completed=$false;Save-State;throw 'Gremlin launch/profile load not verified. Close Gremlin, then rerun setup. Profile files are preserved.'}
  $state.completed=$true;Save-State
  if(Test-Path -LiteralPath $resume){Remove-Item -LiteralPath $resume}
- Write-Host 'Deployment complete. Gremlin profile and three Star Citizen presets verified on disk; no active Star Citizen XML changed. Physical input testing is still required.' -ForegroundColor Green
- Write-Host 'Starting Joystick Gremlin with the installed profile and requesting activation...'
- & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Launch.ps1')
- if($LASTEXITCODE -ne 0){Write-Warning 'Deployment files are complete, but Gremlin launch failed. Use the desktop Gremlin launcher after resolving the error; do not play yet.'}
+ Write-Host 'Deployment complete: Gremlin profile loaded and three Star Citizen presets verified on disk. Activation and physical input testing are still required.' -ForegroundColor Green
  try{
    $choice=Read-Host 'Optional: start Gremlin at Windows sign-in (normal UAC approval required)? Type ON or OFF, or Enter to keep current setting'
    if($choice -in @('ON','OFF')){Set-GremlinStartup $root ($choice -eq 'ON')}

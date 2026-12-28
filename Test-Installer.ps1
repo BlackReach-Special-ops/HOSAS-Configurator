@@ -28,6 +28,9 @@ if((Get-VJoyRecoveryAction 'Unrecognised status' 'Unrecognised report') -ne 'NoR
 if((Get-VJoyStatus $status 3) -ne 'MISSING' -or (Get-VJoyStatus 'vJoy driver is not installed or disabled' 1) -ne 'UNKNOWN'){throw 'Status parsing failed'}
 $rejected=$false;try{Assert-VJoyReady $report ($status -replace 'Device 2:\tStatus: FREE','Device 2: Status: BUSY')}catch{$rejected=$true}
 if(!$rejected){throw 'Busy vJoy was accepted'}
+if(!(Test-GremlinWindowProfile 'C:/Users/Test/Joystick Gremlin/BlackReach HOSAS/BlackReach-Gremlin-06.xml' 'C:\Users\Test\Joystick Gremlin\BlackReach HOSAS\BlackReach-Gremlin-06.xml')){throw 'Expected profile window title not matched'}
+if((Test-GremlinWindowProfile 'Joystick Gremlin' 'C:\Users\Test\profile.xml') -or (Test-GremlinWindowProfile 'C:\Other\profile.xml' 'C:\Users\Test\profile.xml')){throw 'Unloaded or other profile was accepted'}
+if(Find-VerifiedGremlin @('C:\Nonexistent\joystick_gremlin.exe')){throw 'Missing Gremlin binary accepted'}
 if((Get-VJoyInstallArgs) -notcontains '/COMPONENTS=Apps,Apps\vJoyConf,Apps\vJoyMon,Apps\vJoyFeeder,Apps\vJoyList'){throw 'Companion application install args missing'}
 if((Get-HidPaths 'C:\Program Files') -notcontains 'C:\Program Files\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe'){throw 'Legacy HidHide path missing'}
 if((Get-Role ' VKBsim Gladiator EVO  OT L  ') -ne 'Left' -or (Get-Role 'Steam Controller') -ne ''){throw 'Physical role detection failed'}
@@ -46,6 +49,29 @@ try{
  [xml]$a=Get-Content -LiteralPath (Join-Path $dir $manifest.files[0].name) -Raw
  [xml]$b=Get-Content -LiteralPath (Join-Path $dir 'local.xml') -Raw
  if($a.SelectSingleNode('/profile/library').OuterXml -cne $b.SelectSingleNode('/profile/library').OuterXml){throw 'Unexpected alteration of Gremlin action library'}
+ # User-visible profile deployment must work with no Gremlin executable, vJoy or HidHide installed.
+ $fakeHome=Join-Path $dir 'fake-user'
+ $target=Get-GremlinProfilePath $fakeHome
+ $backup=Join-Path $dir 'profile-backups'
+ $left='11111111-1111-1111-1111-111111111111';$right='22222222-2222-2222-2222-222222222222'
+ $source=Join-Path $dir $manifest.files[0].name
+ $first=Install-VerifiedGremlinProfile $source $target $left $right $backup
+ Assert-LocalGremlinProfile $target $left $right
+ if($first -ne (Get-FileHash -LiteralPath $target).Hash){throw 'Profile file verification failed'}
+ $second=Install-VerifiedGremlinProfile $source $target $left $right $backup
+ if($first -ne $second -or (Test-Path -LiteralPath $backup)){throw 'Repeat profile deployment was not idempotent'}
+ Remove-Item -LiteralPath $target
+ $repaired=Install-VerifiedGremlinProfile $source $target $left $right $backup
+ if($repaired -ne $first){throw 'Missing profile was not repaired'}
+ 'User-modified profile' | Set-Content -LiteralPath $target
+ $customHash=(Get-FileHash -LiteralPath $target).Hash
+ $rejected=$false;try{Install-VerifiedGremlinProfile $source $target $left $right $backup | Out-Null}catch{if($_.Exception.Message -like 'PROFILE_CONFLICT:*'){$rejected=$true}else{throw}}
+ if(!$rejected -or (Get-FileHash -LiteralPath $target).Hash -ne $customHash){throw 'Profile conflict not preserved'}
+ $repaired=Install-VerifiedGremlinProfile $source $target $left $right $backup $true
+ $backups=@(Get-ChildItem -LiteralPath $backup -File)
+ if($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName).Hash -ne $customHash -or $repaired -ne $first){throw 'Profile repair backup or replacement failed'}
+ $rejected=$false;try{Assert-LocalGremlinProfile $target $right $left}catch{$rejected=$true}
+ if(!$rejected){throw 'Swapped physical roles accepted'}
  Make-Preset (Join-Path $dir $manifest.files[1].name) (Join-Path $dir 'standard.xml') 'BlackReach_Standard' 438
  Make-Preset (Join-Path $dir $manifest.files[1].name) (Join-Path $dir 'precision.xml') 'BlackReach_Precision' 438 $true
  Make-Preset (Join-Path $dir $manifest.files[2].name) (Join-Path $dir 'clear.xml') 'BlackReach_Clear' 272
@@ -75,8 +101,9 @@ try{
  $ge=@(Get-ChildItem -LiteralPath $extract -Recurse -Filter joystick_gremlin.exe -File)
  if($ge.Count -ne 1){throw 'Gremlin archive layout changed'}
  Assert-GremlinFiles $ge[0].FullName
+ if((Find-VerifiedGremlin @('C:\Nonexistent\joystick_gremlin.exe',$ge[0].FullName)) -ne $ge[0].FullName){throw 'Existing portable Gremlin detection failed'}
  # Compile the device probe but do not access hardware.
  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DeviceProbe.cs') -Raw) -Language CSharp -OutputAssembly (Join-Path $dir 'probe.exe') -OutputType ConsoleApplication
- Write-Host 'PASS: syntax; vJoy status/config; pinned official vendor artifacts/signatures; Gremlin archive; GUID substitution; isolated presets; repeatable and conflict-safe game deployment; precision delta; device probe compiled. No live driver or hardware test.'
+ Write-Host 'PASS: syntax; vJoy status/config; pinned official vendor artifacts/signatures; Gremlin archive and existing executable reuse; GUID substitution; independent profile deployment, missing-file repair, conflict preservation, backup replacement and exact window-title match; isolated presets; repeatable and conflict-safe game deployment; precision delta; device probe compiled. No live driver or hardware test.'
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}
 

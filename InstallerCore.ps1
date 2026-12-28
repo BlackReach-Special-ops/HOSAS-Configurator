@@ -242,3 +242,90 @@ function Set-GremlinStartup([string]$root,[bool]$enabled){
    $link.Save()
  }
 }
+
+# Gremlin R16.2 is portable (the official asset is a ZIP, not an MSI).
+# Reuse an exact verified manual installation; other versions are not modified.
+function Test-GremlinFiles([string]$exe) {
+ if(!$exe){return $false}
+ try{Assert-GremlinFiles $exe;return $true}catch{return $false}
+}
+function Find-VerifiedGremlin([string[]]$paths) {
+ foreach($p in @($paths | Where-Object {$_} | Select-Object -Unique)){
+   if(Test-GremlinFiles $p){return (Get-Item -LiteralPath $p).FullName}
+ }
+ return $null
+}
+function Get-GremlinCandidates([string]$root,[string]$saved) {
+ if($saved){$saved}
+ $folders=@((Join-Path $root 'Gremlin-R16.2'))
+ foreach($base in @($env:ProgramFiles,${env:ProgramFiles(x86)},$env:LOCALAPPDATA,(Join-Path $env:LOCALAPPDATA 'Programs'),(Join-Path $env:USERPROFILE 'Downloads'),([Environment]::GetFolderPath('Desktop')))){
+   if(!$base -or !(Test-Path -LiteralPath $base -PathType Container)){continue}
+   $folders+=@(Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Where-Object {$_.Name -match '(?i)^(joystick[ ._-]*gremlin|gremlin[ ._-]*r?16)'} | ForEach-Object {$_.FullName})
+ }
+ foreach($folder in @($folders | Select-Object -Unique)){
+   if(Test-Path -LiteralPath $folder -PathType Container){
+     # Limit searches to application-named directories, including nested ZIP roots.
+     Get-ChildItem -LiteralPath $folder -Filter joystick_gremlin.exe -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName}
+   }
+ }
+ $shell=New-Object -ComObject WScript.Shell
+ foreach($start in @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('CommonPrograms'),[Environment]::GetFolderPath('Desktop'))){
+   if(!$start -or !(Test-Path -LiteralPath $start -PathType Container)){continue}
+   foreach($link in @(Get-ChildItem -LiteralPath $start -Filter '*Gremlin*.lnk' -Recurse -File -ErrorAction SilentlyContinue)){
+     try{$target=$shell.CreateShortcut($link.FullName).TargetPath;if($target -match '(?i)joystick_gremlin\.exe$'){$target}}catch{}
+   }
+ }
+}
+function Get-GremlinProfilePath([string]$userHome) {
+ Join-Path (Join-Path (Join-Path $userHome 'Joystick Gremlin') 'BlackReach HOSAS') 'BlackReach-Gremlin-06.xml'
+}
+function Assert-LocalGremlinProfile([string]$path,[string]$left,[string]$right) {
+ if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Gremlin profile missing: $path"}
+ [xml]$doc=Get-Content -LiteralPath $path -Raw
+ if($doc.DocumentElement.Name -ne 'profile' -or $doc.DocumentElement.GetAttribute('version') -ne '14'){throw 'Unexpected Gremlin source profile format.'}
+ if(([guid]$left) -eq ([guid]$right)){throw 'Duplicate physical stick GUID.'}
+ $expected=@{Left=73;Right=68};$ids=@{Left=([guid]$left).ToString('D');Right=([guid]$right).ToString('D')}
+ $devices=@($doc.SelectNodes('/profile/devices/device'))
+ if($devices.Count -ne 2){throw 'Expected exactly two physical stick definitions.'}
+ foreach($role in @('Left','Right')){
+   $match=@($devices | Where-Object {(Get-Role $_.'device-name') -eq $role})
+   if($match.Count -ne 1 -or $match[0].'device-id' -ne $ids[$role]){throw "Local $role device ID not verified."}
+   $count=@($doc.SelectNodes('/profile/inputs/input/device-id') | Where-Object {$_.InnerText -eq $ids[$role]}).Count
+   if($count -ne $expected[$role]){throw "Local $role mapped input count not verified."}
+ }
+}
+function Install-VerifiedGremlinProfile([string]$source,[string]$dest,[string]$left,[string]$right,[string]$backupDir,[bool]$replace=$false) {
+ $parent=Split-Path -Parent $dest
+ New-Item -ItemType Directory -Path $parent -Force | Out-Null
+ $temp=Join-Path $parent ('profile-'+[guid]::NewGuid().ToString('N')+'.tmp')
+ try{
+   Bind-DeviceGuids $source $temp $left $right
+   Assert-LocalGremlinProfile $temp $left $right
+   [xml]$original=Get-Content -LiteralPath $source -Raw
+   [xml]$generated=Get-Content -LiteralPath $temp -Raw
+   # Input GUID substitutions must not change the upstream action library.
+   if($original.SelectSingleNode('/profile/library').OuterXml -cne $generated.SelectSingleNode('/profile/library').OuterXml){throw 'Action library unexpectedly changed.'}
+   $hash=(Get-FileHash -LiteralPath $temp).Hash
+   if(Test-Path -LiteralPath $dest -PathType Leaf){
+     $oldHash=(Get-FileHash -LiteralPath $dest).Hash
+     if($oldHash -ne $hash){
+       if(!$replace){throw "PROFILE_CONFLICT: $dest"}
+       New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+       $backup=Join-Path $backupDir ('gremlin-profile-before-'+[guid]::NewGuid().ToString('N')+'.xml')
+       Copy-Item -LiteralPath $dest -Destination $backup
+       if((Get-FileHash -LiteralPath $backup).Hash -ne $oldHash){throw 'Existing Gremlin profile backup did not verify.'}
+       # Same-volume atomic replacement prevents a partially written profile.
+       [IO.File]::Replace($temp,$dest,[NullString]::Value);Write-Host "Previous local Gremlin profile backed up: $backup"
+     }
+   }else{Move-Item -LiteralPath $temp -Destination $dest}
+   Assert-LocalGremlinProfile $dest $left $right
+   if((Get-FileHash -LiteralPath $dest).Hash -ne $hash){throw 'Gremlin profile copy failed verification.'}
+   return $hash
+ }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
+}
+
+
+function Test-GremlinWindowProfile([string]$title,[string]$profile) {
+ if(!$title -or !$profile){return $false}
+ return ($title.Trim().Replace('/','\') -ieq $profile.Trim().Replace('/','\'))
+}
