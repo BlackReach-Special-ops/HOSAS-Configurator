@@ -149,7 +149,7 @@ function Get-HidPaths([string]$programFiles) {
 }
 
 function Copy-VerifiedPresets([string]$source,[string]$maps) {
- $names=@('layout_BlackReach_Gremlin_06_Clear_exported.xml','layout_BlackReach_Gremlin_06_Standard_exported.xml','layout_BlackReach_Gremlin_06_Precision_exported.xml')
+ $names=@(Get-ScCanonicalNames)
  $files=@(foreach($name in $names){Get-Item -LiteralPath (Join-Path $source $name)})
  foreach($file in $files){
    $dst=Join-Path $maps $file.Name
@@ -328,4 +328,114 @@ function Install-VerifiedGremlinProfile([string]$source,[string]$dest,[string]$l
 function Test-GremlinWindowProfile([string]$title,[string]$profile) {
  if(!$title -or !$profile){return $false}
  return ($title.Trim().Replace('/','\') -ieq $profile.Trim().Replace('/','\'))
+}
+
+# Star Citizen's exported control profiles share an embedded profileName.
+# Do not infer identity from a similar filename alone, and never scan active actionmaps.
+function Get-ScMappingInfo([string]$maps) {
+ if(!(Test-Path -LiteralPath $maps -PathType Container)){return}
+ foreach($f in @(Get-ChildItem -LiteralPath $maps -File -Filter 'layout_*.xml')){
+   if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+   try{
+     $settings=New-Object System.Xml.XmlReaderSettings
+     $settings.DtdProcessing=[System.Xml.DtdProcessing]::Prohibit
+     $settings.XmlResolver=$null
+     $reader=[System.Xml.XmlReader]::Create($f.FullName,$settings)
+     try{$doc=New-Object System.Xml.XmlDocument;$doc.XmlResolver=$null;$doc.Load($reader)}finally{$reader.Dispose()}
+     if($doc.DocumentElement.Name -cne 'ActionMaps'){continue}
+     $identity=$doc.DocumentElement.GetAttribute('profileName').Trim()
+     if(!$identity){continue}
+     [pscustomobject]@{Path=$f.FullName;Name=$f.Name;Identity=$identity;Hash=(Get-FileHash -LiteralPath $f.FullName).Hash;Modified=$f.LastWriteTimeUtc}
+   }catch{Write-Warning "Skipping unreadable or invalid exported mapping: $($f.Name)"}
+ }
+}
+function Get-ScCanonicalNames {
+ @('layout_BlackReach_Gremlin_06_Clear_exported.xml','layout_BlackReach_Gremlin_06_Standard_exported.xml','layout_BlackReach_Gremlin_06_Precision_exported.xml')
+}
+function Get-ScPresetConflicts([string]$source,[string]$maps) {
+ foreach($name in (Get-ScCanonicalNames)){
+   $src=Join-Path $source $name;$dst=Join-Path $maps $name
+   if(Test-Path -LiteralPath $dst){
+     $file=Get-Item -LiteralPath $dst
+     if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Unsafe preset destination: $dst"}
+     $hash=(Get-FileHash -LiteralPath $dst).Hash
+     if($hash -ne (Get-FileHash -LiteralPath $src).Hash){
+       [pscustomobject]@{Path=$dst;Name=$name;Hash=$hash;Reason='Conflicting current BlackReach filename';Keep=$src;Review=$true}
+     }
+   }
+ }
+}
+function Get-ScCleanupPlan([string]$source,[string]$maps) {
+ $protected=@(Get-ScCanonicalNames)
+ # Clean only after the intended current profiles are proven present.
+ foreach($n in $protected){
+   $src=Join-Path $source $n;$dst=Join-Path $maps $n
+   if(!(Test-Path -LiteralPath $dst -PathType Leaf) -or (Get-FileHash -LiteralPath $dst).Hash -ne (Get-FileHash -LiteralPath $src).Hash){throw 'Current Star Citizen presets must verify before cleanup.'}
+ }
+ $files=@(Get-ScMappingInfo $maps)
+ $planned=@{}
+ # Only the two historical v0.5 Gremlin identities are confirmed obsolete.
+ $retired=@{'BlackReach_Gremlin_05_Clear'='layout_BlackReach_Gremlin_06_Clear_exported.xml';'BlackReach_Gremlin_05_Layout'='layout_BlackReach_Gremlin_06_Standard_exported.xml'}
+ foreach($file in $files){
+   if($file.Name -in $protected){continue}
+   if($retired.ContainsKey($file.Identity) -and $file.Name -match '^layout_BlackReach_Gremlin_05_(Clear|Layout)_exported(?:[ _-]*(?:\(\d+\)|copy(?:[ _-]*\(\d+\))?))?\.xml$'){
+     # Older files may contain user edits, so require the reviewed cleanup prompt.
+     $planned[$file.Path]=[pscustomobject]@{Path=$file.Path;Name=$file.Name;Hash=$file.Hash;Reason='Superseded BlackReach v0.5 Gremlin profile';Keep=(Join-Path $maps $retired[$file.Identity]);Review=$true}
+   }
+ }
+ # Identical byte-for-byte exports are safe duplicates even if the copied filename differs.
+ # A matching embedded name with different content is never silently discarded.
+ foreach($group in @($files | Where-Object {!$planned.ContainsKey($_.Path)} | Group-Object Identity)){
+   if($group.Count -lt 2){continue}
+   $members=@($group.Group)
+   $keepers=@($members | Where-Object {$_.Name -in $protected})
+   if($keepers.Count -gt 1){throw "Multiple protected mappings share the profile identity $($group.Name); no cleanup."}
+   if($keepers.Count -eq 1){$keep=$keepers[0]}
+   else{
+     $canonical=@($members | Where-Object {$_.Name -ieq ('layout_'+$_.Identity+'_exported.xml')})
+     if($canonical.Count -eq 1){$keep=$canonical[0]}
+     else{$keep=$members | Sort-Object @{Expression='Modified';Descending=$true},Name | Select-Object -First 1}
+   }
+   foreach($f in $members){
+     if($f.Path -ieq $keep.Path -or $f.Name -in $protected){continue}
+     $different=$f.Hash -ne $keep.Hash
+     $reason=if($different){'Same profile name, different XML content'}else{'Byte-identical duplicate profile'}
+     $planned[$f.Path]=[pscustomobject]@{Path=$f.Path;Name=$f.Name;Hash=$f.Hash;Reason=$reason;Keep=$keep.Path;Review=$different}
+   }
+ }
+ @($planned.Values | Sort-Object Review,Name)
+}
+function Archive-ScMappingFiles([object[]]$entries,[string]$maps,[string]$backupBase) {
+ if(!$entries.Count){return}
+ $mapsFull=[IO.Path]::GetFullPath($maps).TrimEnd('\')
+ $backupFull=[IO.Path]::GetFullPath($backupBase).TrimEnd('\')
+ if($backupFull -ieq $mapsFull -or $backupFull.StartsWith($mapsFull+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Mapping backups must be outside the game mapping directory.'}
+ # Revalidate the exact selected paths and hashes before taking anything out of the game folder.
+ foreach($entry in $entries){
+   $p=[IO.Path]::GetFullPath($entry.Path)
+   if([IO.Path]::GetDirectoryName($p) -ine $mapsFull -or [IO.Path]::GetFileName($p) -notlike 'layout_*.xml'){throw "Out-of-scope mapping path: $p"}
+   $f=Get-Item -LiteralPath $p
+   if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $p).Hash -ne $entry.Hash){throw "Mapping changed since review: $p"}
+ }
+ $batch=Join-Path $backupFull ('cleanup-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+ New-Item -ItemType Directory -Path $batch -Force | Out-Null
+ $records=@(foreach($entry in $entries){
+   $destination=Join-Path $batch ([IO.Path]::GetFileName($entry.Path))
+   Copy-Item -LiteralPath $entry.Path -Destination $destination
+   if((Get-FileHash -LiteralPath $destination).Hash -ne $entry.Hash){throw "Mapping backup verification failed: $destination"}
+   [pscustomobject]@{OriginalPath=$entry.Path;BackupPath=$destination;SHA256=$entry.Hash;Reason=$entry.Reason;Retained=$entry.Keep}
+ })
+ $manifest=Join-Path $batch 'manifest.json'
+ ConvertTo-Json -InputObject $records -Depth 5 | Set-Content -LiteralPath $manifest -Encoding UTF8
+ if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){throw 'Mapping archive manifest was not saved. Originals retained.'}
+ # All selected files now have verified backups and original paths recorded.
+ foreach($record in $records){
+   $f=Get-Item -LiteralPath $record.OriginalPath
+   if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $record.OriginalPath).Hash -ne $record.SHA256){throw "Mapping changed before archive: $($record.OriginalPath)"}
+   Remove-Item -LiteralPath $record.OriginalPath -ErrorAction Stop
+   if(Test-Path -LiteralPath $record.OriginalPath){throw "Could not archive $($record.OriginalPath)"}
+   Write-Host "Archived: $([IO.Path]::GetFileName($record.OriginalPath))"
+ }
+ Write-Host "Verified backups and restore manifest: $batch" -ForegroundColor Green
+ return $batch
 }

@@ -92,6 +92,49 @@ try{
  $conflict=(Get-FileHash -LiteralPath (Join-Path $maps $names[0])).Hash
  $rejected=$false;try{Copy-VerifiedPresets $presets $maps}catch{$rejected=$true}
  if(!$rejected -or (Get-FileHash -LiteralPath (Join-Path $maps $names[0])).Hash -ne $conflict -or (Get-FileHash -LiteralPath $active).Hash -ne $activeHash){throw 'Existing mapping was overwritten'}
+ # Explicit current-name conflict repair: original must be backed up before replacement.
+ $conflicts=@(Get-ScPresetConflicts $presets $maps)
+ if($conflicts.Count -ne 1 -or $conflicts[0].Hash -ne $conflict){throw 'Current-name conflict not detected'}
+ $archiveRoot=Join-Path $dir 'SC-Mapping-Backups'
+ $restoreBatch=Archive-ScMappingFiles $conflicts $maps $archiveRoot
+ if((Get-FileHash -LiteralPath (Join-Path $restoreBatch $names[0])).Hash -ne $conflict){throw 'Current-name conflict backup not verified'}
+ Copy-VerifiedPresets $presets $maps
+ # Real profile fixtures: exact copy, same-name modified export, obsolete v0.5,
+ # unrelated unique third-party profile, invalid XML and active settings.
+ $copy=Join-Path $maps 'layout_BlackReach_Gremlin_06_Standard_exported (1).xml'
+ Copy-Item -LiteralPath (Join-Path $maps $names[1]) -Destination $copy
+ $modified=Join-Path $maps 'layout_BlackReach_Gremlin_06_Standard_exported - Copy.xml'
+ [xml]$custom=Get-Content -LiteralPath (Join-Path $maps $names[1]) -Raw
+ $custom.DocumentElement.SetAttribute('testCustom','retained in backup')
+ $custom.Save($modified)
+ $old=Join-Path $maps 'layout_BlackReach_Gremlin_05_Layout_exported.xml'
+ Make-Preset (Join-Path $dir $manifest.files[1].name) $old 'BlackReach_Gremlin_05_Layout' 438
+ $unrelated=Join-Path $maps 'layout_External_ unique_exported.xml'
+ Make-Preset (Join-Path $dir $manifest.files[1].name) $unrelated 'External_Unique' 438
+ $invalid=Join-Path $maps 'layout_unknown_invalid.xml'
+ 'Not an ActionMaps document' | Set-Content -LiteralPath $invalid
+ $plan=@(Get-ScCleanupPlan $presets $maps)
+ if($plan.Count -ne 3){throw "Unexpected cleanup candidate count: $($plan.Count)"}
+ $safe=@($plan | Where-Object {!$_.Review});$review=@($plan | Where-Object {$_.Review})
+ if($safe.Count -ne 1 -or $safe[0].Path -ne $copy -or $safe[0].Keep -ne (Join-Path $maps $names[1]) -or $review.Count -ne 2){throw 'Cleanup plan classification incorrect'}
+ $changed=@($safe | ForEach-Object {[pscustomobject]@{Path=$_.Path;Name=$_.Name;Hash=('0'*64);Reason=$_.Reason;Keep=$_.Keep}})
+ $rejected=$false;try{Archive-ScMappingFiles $changed $maps $archiveRoot | Out-Null}catch{$rejected=$true}
+ if(!$rejected -or !(Test-Path -LiteralPath $copy)){throw 'Changed mapping accepted'}
+ $batch=Archive-ScMappingFiles $safe $maps $archiveRoot
+ if((Test-Path -LiteralPath $copy) -or !(Test-Path -LiteralPath $modified) -or !(Test-Path -LiteralPath $old) -or (Get-FileHash -LiteralPath (Join-Path $batch ([IO.Path]::GetFileName($copy)))).Hash -ne $safe[0].Hash){throw 'Safe cleanup altered reviewed files or backup failed'}
+ $reviewBatch=Archive-ScMappingFiles $review $maps $archiveRoot
+ $records=@(Get-Content -LiteralPath (Join-Path $reviewBatch 'manifest.json') -Raw | ConvertFrom-Json)
+ if($records.Count -ne 2){throw 'Restore manifest missing records'}
+ foreach($record in $records){
+   if((Test-Path -LiteralPath $record.OriginalPath) -or (Get-FileHash -LiteralPath $record.BackupPath).Hash -ne $record.SHA256){throw 'Reviewed archive failed'}
+ }
+ if(@(Get-ScCleanupPlan $presets $maps).Count -ne 0 -or !(Test-Path -LiteralPath $unrelated) -or !(Test-Path -LiteralPath $invalid) -or (Get-FileHash -LiteralPath $active).Hash -ne $activeHash){throw 'Cleanup not idempotent or unrelated mapping changed'}
+ foreach($name in $names){if((Get-FileHash -LiteralPath (Join-Path $maps $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $presets $name)).Hash){throw 'Cleanup damaged current preset'}}
+ # External profile duplicate identities: canonical filename wins even if another export is newer.
+ $externalName='layout_External_Unique_exported.xml'
+ Copy-Item -LiteralPath $unrelated -Destination (Join-Path $maps $externalName)
+ $externalPlan=@(Get-ScCleanupPlan $presets $maps)
+ if($externalPlan.Count -ne 1 -or $externalPlan[0].Review -or $externalPlan[0].Keep -ne (Join-Path $maps $externalName)){throw 'External duplicate keeper incorrect'}
  # Fetch the real vendor artifacts; verify pinned digest and Authenticode on Windows.
  # Never execute a vendor installer or alter drivers in CI.
  $vj=Get-ReleaseAsset 'jshafer817/vJoy' 'v2.1.9.1' '^vJoySetup\.exe$' $dir $true 'f103ced4e7ff7ccb49c8415a542c56768ed4da4fea252b8f4ffdac343074654a' 'Justin Shafer'
@@ -104,6 +147,6 @@ try{
  if((Find-VerifiedGremlin @('C:\Nonexistent\joystick_gremlin.exe',$ge[0].FullName)) -ne $ge[0].FullName){throw 'Existing portable Gremlin detection failed'}
  # Compile the device probe but do not access hardware.
  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DeviceProbe.cs') -Raw) -Language CSharp -OutputAssembly (Join-Path $dir 'probe.exe') -OutputType ConsoleApplication
- Write-Host 'PASS: syntax; vJoy status/config; pinned official vendor artifacts/signatures; Gremlin archive and existing executable reuse; GUID substitution; independent profile deployment, missing-file repair, conflict preservation, backup replacement and exact window-title match; isolated presets; repeatable and conflict-safe game deployment; precision delta; device probe compiled. No live driver or hardware test.'
+ Write-Host 'PASS: syntax; vJoy status/config; pinned official vendor artifacts/signatures; Gremlin archive and existing executable reuse; GUID substitution; independent profile deployment, missing-file repair, conflict preservation, backup replacement and exact window-title match; isolated presets; repeatable and conflict-safe game deployment; precision delta; verified duplicate/superseded profile backup, different-content review, active XML and unrelated profile protection, canonical retention and repeat cleanup; device probe compiled. No live driver or hardware test.'
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}
 

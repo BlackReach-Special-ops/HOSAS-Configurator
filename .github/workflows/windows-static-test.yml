@@ -1,7 +1,7 @@
-name: Gremlin 0.10 Windows validation and RC package
+name: Gremlin 0.11 Windows validation and RC package
 on:
   push:
-    branches: ['release/v0.10-gremlin-installer-rc']
+    branches: ['release/v0.11-gremlin-installer-rc']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
         run: .\Test-Installer.ps1
   publish:
     needs: static
-    if: github.ref == 'refs/heads/release/v0.10-gremlin-installer-rc'
+    if: github.ref == 'refs/heads/release/v0.11-gremlin-installer-rc'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,19 +29,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.10
-          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 Test-Viewer.js README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.10/
-          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.10-RC.zip BlackReach-HOSAS-Gremlin-0.10)
-          (cd dist && unzip -tq BlackReach-HOSAS-Gremlin-0.10-RC.zip && sha256sum BlackReach-HOSAS-Gremlin-0.10-RC.zip > BlackReach-HOSAS-Gremlin-0.10-RC.zip.sha256)
+          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.11
+          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 Test-Viewer.js README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.11/
+          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.11-RC.zip BlackReach-HOSAS-Gremlin-0.11)
+          (cd dist && unzip -tq BlackReach-HOSAS-Gremlin-0.11-RC.zip && sha256sum BlackReach-HOSAS-Gremlin-0.11-RC.zip > BlackReach-HOSAS-Gremlin-0.11-RC.zip.sha256)
       - name: Publish new prerelease (preserve prior release and assets)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.10-gremlin-installer-rc
+          tag=v0.11-gremlin-installer-rc
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release exists; retaining immutable-by-policy assets."
             exit 0
           fi
-          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.10-RC.zip dist/BlackReach-HOSAS-Gremlin-0.10-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.10 RC" --notes "v0.10 RC fixes the field-reported missing Joystick Gremlin application/profile. Reuses an exact verified R16.2 installation or extracts the official pinned portable ZIP, stages the locally rebound Gremlin XML in the user's Joystick Gremlin folder before new HidHide installation, preserves conflicting profiles with approved backups, retains setup/rollback history and verifies the launched window displays the requested profile. Maintains existing verified vJoy and SC preset settings. Extract ZIP and run Setup.cmd with both VKBs connected and Gremlin closed. Check the Active indicator and real virtual joystick inputs before playing. Upstream control profile: Subliminal (Subs Curated Bindings), 4.10 LIVE; BlackReach installer and integration. Windows automated static/vendor/fixture and offline viewer tests passed; actual driver setup, Gremlin activation, real hardware, SC LIVE gameplay remain unverified. JoyToKey and Steam Controller/reWASD are separate."
+          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.11-RC.zip dist/BlackReach-HOSAS-Gremlin-0.11-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.11 RC" --notes "v0.11 RC adds reviewed Star Citizen exported XML cleanup to the v0.10 Gremlin deployment repair. Retains current Clear, Standard and Precision, detects identical duplicates by embedded profile name and SHA-256, and offers explicit archive of differently configured same-name exports and known superseded BlackReach Gremlin v0.5 profiles. Backups outside the game folder have verified hashes and restore manifests. Active actionmaps, unique third-party layouts and other Star Citizen installations are not modified. Extract ZIP and run Setup.cmd; review CLEAN / ALL prompts. Windows automated fixture/vendor/packaging checks passed; actual Gremlin activation, physical hardware and in-game menu/flight remain unverified. Upstream profile: Subliminal (Subs Curated Bindings); BlackReach developed the installer and integration."

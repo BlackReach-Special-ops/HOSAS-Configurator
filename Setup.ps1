@@ -26,7 +26,32 @@ function Deploy-GamePresets {
    if(Test-Path -LiteralPath $settings){Copy-Item -LiteralPath $settings -Destination (Join-Path $backup 'gremlin-configuration-before.json')}
    $state.backup=$backup;Save-State
  }
+ $cleanupRoot=Join-Path $root 'SC-Mapping-Backups'
+ $conflicts=@(Get-ScPresetConflicts $presetDir $maps)
+ if($conflicts.Count){
+   Write-Warning 'The following exact current BlackReach filenames contain different XML. Setup will not overwrite them without approval.'
+   $conflicts | Select-Object Name,Reason | Format-Table -AutoSize | Out-Host
+   if((Read-Host 'Type REPLACE to archive verified copies and install the current profiles, or Enter to stop') -cne 'REPLACE'){throw 'Current profile conflict retained. Setup is incomplete.'}
+   [void](Archive-ScMappingFiles $conflicts $maps $cleanupRoot)
+ }
  Copy-VerifiedPresets $presetDir $maps
+ # Preview cleanup once per installer run (this function can execute twice across HidHide stages).
+ if(!$script:scCleanupReviewed){
+   $script:scCleanupReviewed=$true
+   $plan=@(Get-ScCleanupPlan $presetDir $maps)
+   if($plan.Count){
+     Write-Host 'Duplicate/superseded imported-profile files detected. Current BlackReach Clear, Standard and Precision are protected.'
+     foreach($entry in $plan){
+       Write-Host "  Archive: $($entry.Name) | $($entry.Reason)"
+       Write-Host "     Keep: $([IO.Path]::GetFileName($entry.Keep))"
+     }
+     $choice=Read-Host 'Type CLEAN to archive byte-identical duplicates only, ALL to also archive reviewed same-name/different-content and superseded profiles, or Enter to keep everything'
+     $selection=@()
+     if($choice -ceq 'CLEAN'){$selection=@($plan | Where-Object {!$_.Review})}
+     elseif($choice -ceq 'ALL'){$selection=$plan}
+     if($selection.Count){[void](Archive-ScMappingFiles $selection $maps $cleanupRoot)}
+   }else{Write-Host 'No duplicate or confirmed superseded Star Citizen exported profiles found.'}
+ }
  Write-Host "Verified 3 installed Star Citizen presets: $maps" -ForegroundColor Green
 }
 function Get-Probe {
@@ -57,7 +82,7 @@ try{
  New-Item -ItemType Directory -Path $root -Force|Out-Null
  $log=Join-Path $root ('setup-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'.log')
  Start-Transcript -LiteralPath $log | Out-Null
- Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.10 RC'
+ Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.11 RC'
  if(Get-Process joystick_gremlin -ErrorAction SilentlyContinue){
    Write-Warning 'Gremlin is already running. Close it completely (including its tray icon) so setup can deploy and verify the profile. No program will be forcibly closed.'
    [void](Read-Host 'Press Enter after closing Gremlin')
@@ -69,8 +94,8 @@ try{
  $cache=Join-Path $root 'downloads'; New-Item -ItemType Directory -Path $cache -Force|Out-Null
  if(Test-Path -LiteralPath $statePath){$state=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}
  else {
-   $state=[pscustomobject]@{version='0.10';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
-   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.10 RC' -ForegroundColor Cyan
+   $state=[pscustomobject]@{version='0.11';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
+   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.11 RC' -ForegroundColor Cyan
    Write-Host 'Will deploy and verify the Gremlin XML, reuse verified Gremlin R16.2 or download its official ZIP, check existing vJoy #1/#2 and HidHide, prepare SC presets, and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
    if((Read-Host 'Type INSTALL to begin') -cne 'INSTALL'){return}
    Save-State
@@ -78,10 +103,10 @@ try{
  if($state.version -in @('0.6','0.7')){
    Write-Host "Resuming legacy $($state.version) state; preserving all existing backup and rollback records."
    $state | Add-Member -NotePropertyName vjoyRepairAttempted -NotePropertyValue $false -Force
-   $state.version='0.10';Save-State
+   $state.version='0.11';Save-State
  }
- if($state.version -in @('0.8','0.9')){Write-Host "Resuming $($state.version) state; preserving driver repair and rollback history.";$state.version='0.10';Save-State}
- if($state.version -ne '0.10'){throw 'Unknown installer state version. Do not overwrite it.'}
+ if($state.version -in @('0.8','0.9','0.10')){Write-Host "Resuming $($state.version) state; preserving driver repair and rollback history.";$state.version='0.11';Save-State}
+ if($state.version -ne '0.11'){throw 'Unknown installer state version. Do not overwrite it.'}
  foreach($field in @('profileSha256','profileLeft','profileRight')){if(!$state.PSObject.Properties[$field]){$state | Add-Member -NotePropertyName $field -NotePropertyValue ''}}
  Save-State
  # Save the rollback tools before any driver modifications.
