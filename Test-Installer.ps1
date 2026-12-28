@@ -9,6 +9,14 @@ foreach($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File)
 if(!(Test-VJoyReport 'vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4' 1 128)){throw 'vJoy config test failed'}
 if(Test-VJoyReport 'vJoyConfig 2 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4' 2 127){throw 'vJoy mismatch not detected'}
 if(Test-VJoyReport 'vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -s 4' 1 128){throw 'POV mismatch not detected'}
+$status="Device 1:`tStatus: FREE`nDevice 2:`tStatus: FREE`nDevice 3:`tStatus: MISSING"
+$report="vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4`nvJoyConfig 2 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 127 -p 4"
+Assert-VJoyReady $report $status
+if((Get-VJoyStatus $status 3) -ne 'MISSING' -or (Get-VJoyStatus 'vJoy driver is not installed or disabled' 1) -ne 'UNKNOWN'){throw 'Status parsing failed'}
+$rejected=$false;try{Assert-VJoyReady $report ($status -replace 'Device 2:\tStatus: FREE','Device 2: Status: BUSY')}catch{$rejected=$true}
+if(!$rejected){throw 'Busy vJoy was accepted'}
+if((Get-VJoyInstallArgs) -notcontains '/COMPONENTS=Apps,Apps\vJoyConf,Apps\vJoyMon,Apps\vJoyFeeder,Apps\vJoyList'){throw 'Companion application install args missing'}
+if((Get-HidPaths 'C:\Program Files') -notcontains 'C:\Program Files\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe'){throw 'Legacy HidHide path missing'}
 if((Get-Role ' VKBsim Gladiator EVO  OT L  ') -ne 'Left' -or (Get-Role 'Steam Controller') -ne ''){throw 'Physical role detection failed'}
 $dir=Join-Path $env:TEMP ('BlackReach-test-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $dir|Out-Null
 try{
@@ -30,18 +38,32 @@ try{
  Make-Preset (Join-Path $dir $manifest.files[2].name) (Join-Path $dir 'clear.xml') 'BlackReach_Clear' 272
  [xml]$precision=Get-Content -LiteralPath (Join-Path $dir 'precision.xml') -Raw
  if(@($precision.SelectNodes('/ActionMaps/deviceoptions/option[@deadzone="0.02"]')).Count -ne 2){throw 'Precision option test failed'}
- $checks=@(
-   [pscustomobject]@{repo='BrunnerInnovation/vJoy';tag='v2.2.2.0';pattern='^vJoySetup_v2\.2\.2\.0_Win10_Win11\.exe$'},
-   [pscustomobject]@{repo='nefarius/HidHide';tag='v1.5.230.0';pattern='^HidHide_1\.5\.230_x64\.exe$'},
-   [pscustomobject]@{repo='WhiteMagic/JoystickGremlin';tag='Release_16.2';pattern='^Joystick\.Gremlin\.R16\.2\.zip$'}
- )
- foreach($c in $checks){
-   $rel=Invoke-RestMethod -Headers @{'User-Agent'='BlackReach-CI';Accept='application/vnd.github+json'} -Uri "https://api.github.com/repos/$($c.repo)/releases/tags/$($c.tag)"
-   $found=@($rel.assets|Where-Object{$_.name -match $c.pattern})
-   if($found.Count -ne 1){throw "Release asset selector mismatch for $($c.repo): $($rel.assets.name -join ', ')"}
-   Write-Host "Official asset: $($c.repo) / $($found[0].name)"
- }
+ # Exercise exact deploy helper in a temporary fake game folder; active XML must never change.
+ $presets=Join-Path $dir 'presets';New-Item -ItemType Directory -Path $presets|Out-Null
+ $names=@('layout_BlackReach_Gremlin_06_Clear_exported.xml','layout_BlackReach_Gremlin_06_Standard_exported.xml','layout_BlackReach_Gremlin_06_Precision_exported.xml')
+ $sources=@('clear.xml','standard.xml','precision.xml')
+ foreach($i in 0..2){Copy-Item -LiteralPath (Join-Path $dir $sources[$i]) -Destination (Join-Path $presets $names[$i])}
+ $maps=Join-Path $dir 'fakeLIVE\USER\Client\0\Controls\Mappings'
+ $active=Join-Path $dir 'actionmaps.xml';'Existing unrelated active binds'|Set-Content -LiteralPath $active
+ $activeHash=(Get-FileHash -LiteralPath $active).Hash
+ Copy-VerifiedPresets $presets $maps
+ Copy-VerifiedPresets $presets $maps
+ foreach($name in $names){if((Get-FileHash -LiteralPath (Join-Path $maps $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $presets $name)).Hash){throw 'Game deployment mismatch'}}
+ 'Conflicting existing custom preset'|Set-Content -LiteralPath (Join-Path $maps $names[0])
+ $conflict=(Get-FileHash -LiteralPath (Join-Path $maps $names[0])).Hash
+ $rejected=$false;try{Copy-VerifiedPresets $presets $maps}catch{$rejected=$true}
+ if(!$rejected -or (Get-FileHash -LiteralPath (Join-Path $maps $names[0])).Hash -ne $conflict -or (Get-FileHash -LiteralPath $active).Hash -ne $activeHash){throw 'Existing mapping was overwritten'}
+ # Fetch the real vendor artifacts; verify pinned digest and Authenticode on Windows.
+ # Never execute a vendor installer or alter drivers in CI.
+ $vj=Get-ReleaseAsset 'jshafer817/vJoy' 'v2.1.9.1' '^vJoySetup\.exe$' $dir $true 'f103ced4e7ff7ccb49c8415a542c56768ed4da4fea252b8f4ffdac343074654a' 'Justin Shafer'
+ $hh=Get-ReleaseAsset 'nefarius/HidHide' 'v1.5.230.0' '^HidHide_1\.5\.230_x64\.exe$' $dir $true 'f4bbbcb82e6258641b887c74bc81c4c5f66e4aa811808dfc304347687b7605f6' 'Nefarius Software Solutions'
+ $gz=Get-ReleaseAsset 'WhiteMagic/JoystickGremlin' 'Release_16.2' '^Joystick\.Gremlin\.R16\.2\.zip$' $dir $false 'a8005ba0a296c40348b607d7a744bffba03e69758c2ace95602d3761f14814d3'
+ $extract=Join-Path $dir 'Gremlin';Expand-Archive -LiteralPath $gz -DestinationPath $extract
+ $ge=@(Get-ChildItem -LiteralPath $extract -Recurse -Filter joystick_gremlin.exe -File)
+ if($ge.Count -ne 1){throw 'Gremlin archive layout changed'}
+ Assert-GremlinFiles $ge[0].FullName
  # Compile the device probe but do not access hardware.
  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DeviceProbe.cs') -Raw) -Language CSharp -OutputAssembly (Join-Path $dir 'probe.exe') -OutputType ConsoleApplication
- Write-Host 'PASS: all PowerShell parsed; role/report checks; pinned profiles; GUID substitution; isolated presets; precision delta; device probe compiled.'
+ Write-Host 'PASS: syntax; vJoy status/config; pinned official vendor artifacts/signatures; Gremlin archive; GUID substitution; isolated presets; repeatable and conflict-safe game deployment; precision delta; device probe compiled. No live driver or hardware test.'
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}
+

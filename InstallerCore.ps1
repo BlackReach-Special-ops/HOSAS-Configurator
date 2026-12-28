@@ -1,10 +1,11 @@
 $ErrorActionPreference = 'Stop'
 function Require-Closed {
- if (Get-Process StarCitizen,JoyToKey,joystick_gremlin -ErrorAction SilentlyContinue) { throw 'Close Star Citizen, JoyToKey and Joystick Gremlin first. No application will be forcibly stopped.' }
+ if (Get-Process StarCitizen,JoyToKey,joystick_gremlin,HidHideClient,vJoyConf,JoyMonitor -ErrorAction SilentlyContinue) { throw 'Close Star Citizen, JoyToKey, Joystick Gremlin, HidHide Configuration Client and vJoy tools first. No application will be forcibly stopped.' }
 }
 function Run-Tool([string]$exe,[string[]]$arguments) {
- $output = @(& $exe @arguments 2>&1 | ForEach-Object { "$_" })
- if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($exe)) failed ($LASTEXITCODE): $($output -join ' ')" }
+ $oldPreference=$ErrorActionPreference
+ try { $ErrorActionPreference='Continue'; $output = @(& $exe @arguments 2>&1 | ForEach-Object { "$_" }); $code=$LASTEXITCODE } finally { $ErrorActionPreference=$oldPreference }
+ if ($code -ne 0) { throw "$([IO.Path]::GetFileName($exe)) failed ($code): $($output -join ' ')" }
  return ($output -join "`n")
 }
 function Normalize-Name([string]$name) { return ((($name+'').Trim() -replace '\s+',' ').ToUpperInvariant()) }
@@ -14,7 +15,7 @@ function Get-Role([string]$name) {
  if ($n -eq 'VKBSIM GLADIATOR EVO R') { return 'Right' }
  return ''
 }
-function Get-ReleaseAsset([string]$repo,[string]$tag,[string]$pattern,[string]$cache,[bool]$signed) {
+function Get-ReleaseAsset([string]$repo,[string]$tag,[string]$pattern,[string]$cache,[bool]$signed,[string]$pinnedHash,[string]$publisher="") {
  $headers=@{'User-Agent'='BlackReach-HOSAS-Installer';Accept='application/vnd.github+json'}
  $api="https://api.github.com/repos/$repo/releases/tags/$tag"
  $rel=Invoke-RestMethod -Uri $api -Headers $headers
@@ -30,20 +31,24 @@ function Get-ReleaseAsset([string]$repo,[string]$tag,[string]$pattern,[string]$c
    Move-Item -LiteralPath "$file.partial" -Destination $file -Force
  }
  $hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+ if ($hash -ne $pinnedHash) { throw "Pinned official asset checksum mismatch: $file. Delete the cached file and retry." }
  if ($a.digest -match '^sha256:([a-fA-F0-9]{64})$') { if ($hash -ne $Matches[1]) { throw "Official asset checksum mismatch: $file" } }
- elseif (!$signed) { if ((Read-Host "Release API has no SHA256 for $($a.name); official HTTPS asset hash is $hash. Type TRUST to proceed") -cne 'TRUST') { throw 'Unsigned asset not accepted.' } }
+
  if ($signed) {
    $sig=Get-AuthenticodeSignature -LiteralPath $file
    if ($sig.Status -ne 'Valid') { throw "Driver installer signature is not valid: $($sig.Status). Do not bypass Windows signing." }
+   if($publisher -and $sig.SignerCertificate.Subject -notmatch $publisher){throw 'Unexpected vendor code signing publisher.'}
    Write-Host "Verified vendor signature: $($sig.SignerCertificate.Subject)"
  }
  return $file
 }
-function Install-Vendor([string]$file) {
+function Install-Vendor([string]$file,[string[]]$vendorArgs=@()) {
  if ($file.EndsWith('.msi',[StringComparison]::OrdinalIgnoreCase)) {
    $p=Start-Process -FilePath msiexec.exe -ArgumentList ('/i "'+$file+'" /norestart') -Wait -PassThru
- } else { $p=Start-Process -FilePath $file -Wait -PassThru }
+ } elseif($vendorArgs.Count) { $p=Start-Process -FilePath $file -ArgumentList $vendorArgs -Wait -PassThru }
+ else { $p=Start-Process -FilePath $file -Wait -PassThru }
  if ($p.ExitCode -notin @(0,1641,3010)) { throw "Installer exited $($p.ExitCode)." }
+ return $p.ExitCode
 }
 function Find-Tool([string[]]$paths) {
  $found=@($paths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
@@ -112,4 +117,68 @@ function Test-VJoyReport([string]$report,[int]$id,[int]$buttons) {
  if(!$m.Success){return $false}
  $axes=@($m.Groups[1].Value.Trim() -split '\s+' | Sort-Object)
  return (($axes -join ' ') -eq 'RX RY RZ SL0 SL1 X Y Z')
+}
+
+
+# Official Gremlin-recommended vJoy package has both CLI and GUI companion tools.
+function Get-VJoyInstallArgs {
+ @('/TYPE=custom','/COMPONENTS=Apps,Apps\vJoyConf,Apps\vJoyMon,Apps\vJoyFeeder,Apps\vJoyList','/NORESTART')
+}
+function Get-VJoyToolPaths([string]$name) {
+ $roots=@((Join-Path $env:ProgramFiles 'vJoy'))
+ foreach($key in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')){
+   $roots+=@(Get-ItemProperty -Path $key -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -like 'vJoy*' -and $_.InstallLocation} | ForEach-Object {$_.InstallLocation})
+ }
+ @($roots | Select-Object -Unique | ForEach-Object { Join-Path $_ "x64\$name"; Join-Path $_ $name })
+}
+function Get-VJoyStatus([string]$report,[int]$id) {
+ $pattern="(?im)^\s*Device\s+$id\s*:\s*Status:\s*(FREE|BUSY|OWNED|MISSING|UNKNOWN)\s*$"
+ $hits=[regex]::Matches($report,$pattern)
+ if($hits.Count -ne 1){return 'UNKNOWN'}
+ return $hits[0].Groups[1].Value.ToUpperInvariant()
+}
+function Assert-VJoyReady([string]$report,[string]$status) {
+ foreach($id in 1,2){
+   if((Get-VJoyStatus $status $id) -ne 'FREE'){throw "vJoy ID $id not FREE. Check driver, restart Windows and close any vJoy feeder."}
+   $buttons=if($id -eq 1){128}else{127}
+   if(!(Test-VJoyReport $report $id $buttons)){throw "vJoy ID $id configuration is not verified."}
+ }
+}
+function Get-HidPaths([string]$programFiles) {
+ @('Nefarius Software Solutions\HidHide\HidHideCLI.exe','Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe','HidHide\HidHideCLI.exe','HidHide\x64\HidHideCLI.exe' | ForEach-Object {Join-Path $programFiles $_})
+}
+
+function Copy-VerifiedPresets([string]$source,[string]$maps) {
+ $names=@('layout_BlackReach_Gremlin_06_Clear_exported.xml','layout_BlackReach_Gremlin_06_Standard_exported.xml','layout_BlackReach_Gremlin_06_Precision_exported.xml')
+ $files=@(foreach($name in $names){Get-Item -LiteralPath (Join-Path $source $name)})
+ foreach($file in $files){
+   $dst=Join-Path $maps $file.Name
+   if((Test-Path -LiteralPath $dst) -and ((Get-FileHash -LiteralPath $dst).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash)){throw "Existing different preset: $dst"}
+ }
+ New-Item -ItemType Directory -Path $maps -Force|Out-Null
+ foreach($file in $files){
+   $dst=Join-Path $maps $file.Name
+   if(!(Test-Path -LiteralPath $dst)){Copy-Item -LiteralPath $file.FullName -Destination $dst}
+   if((Get-FileHash -LiteralPath $dst).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash){throw "Preset copy failed: $dst"}
+ }
+}
+function Test-VCRuntime {
+ $key='HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64'
+ $r=Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+ return ($null -ne $r -and $r.Installed -eq 1)
+}
+function Install-VCRuntime([string]$cache) {
+ $path=Join-Path $cache 'vc_redist.x64.exe'
+ $temp=Join-Path $cache 'vc_redist.download.exe'
+ Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $temp
+ $sig=Get-AuthenticodeSignature -LiteralPath $temp
+ if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?i)Microsoft Corporation'){throw 'Microsoft Visual C++ runtime signature verification failed.'}
+ Move-Item -LiteralPath $temp -Destination $path -Force
+ return (Install-Vendor $path @('/install','/passive','/norestart'))
+}
+
+function Assert-GremlinFiles([string]$exe) {
+ $dll=Join-Path (Split-Path -Parent $exe) '_internal\vJoyInterface.dll'
+ if(!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $dll -PathType Leaf)){throw 'Gremlin executable or its vJoy interface DLL is missing.'}
+ if((Get-FileHash -LiteralPath $exe).Hash -ne '6912b0666cb529afd3e6a90077284c9363b1376d575e473baea672494adaf33e' -or (Get-FileHash -LiteralPath $dll).Hash -ne '199316aaefac95118e869c07e7f332ce492dd9a8b6dac5a3ca20b1d5bb5058a1'){throw 'Gremlin files do not match pinned R16.2 official ZIP. Do not launch.'}
 }

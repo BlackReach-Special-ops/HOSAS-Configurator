@@ -1,7 +1,7 @@
-name: Windows installer static test
+name: Gremlin 0.7 Windows validation and RC package
 on:
   push:
-    branches: ['release/v0.6-gremlin-installer-rc']
+    branches: ['release/v0.7-gremlin-installer-rc']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,12 +10,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check PowerShell and pinned XML transforms (no drivers)
+      - name: Windows PowerShell, fixture and vendor asset checks (no driver installation)
         shell: powershell
         run: .\Test-Installer.ps1
   publish:
     needs: static
-    if: github.ref == 'refs/heads/release/v0.6-gremlin-installer-rc'
+    if: github.ref == 'refs/heads/release/v0.7-gremlin-installer-rc'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,27 +23,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Package release candidate
+      - name: Package validated source and verify ZIP
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.6
-          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.6/
-          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.6-RC.zip BlackReach-HOSAS-Gremlin-0.6)
-          (cd dist && sha256sum BlackReach-HOSAS-Gremlin-0.6-RC.zip > BlackReach-HOSAS-Gremlin-0.6-RC.zip.sha256)
-      - name: Create prerelease or correct legacy metadata (never replace assets)
+          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.7
+          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.7/
+          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.7-RC.zip BlackReach-HOSAS-Gremlin-0.7)
+          (cd dist && unzip -tq BlackReach-HOSAS-Gremlin-0.7-RC.zip && sha256sum BlackReach-HOSAS-Gremlin-0.7-RC.zip > BlackReach-HOSAS-Gremlin-0.7-RC.zip.sha256)
+      - name: Publish new prerelease (preserve prior release and assets)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.6-gremlin-installer-rc
+          tag=v0.7-gremlin-installer-rc
           if gh release view "$tag" >/dev/null 2>&1; then
-            # Correct the original metadata only; preserve the tag and every existing asset.
-            if [[ "$(gh release view "$tag" --json name --jq .name)" == "HOSAS Gremlin Enhanced 0.6 RC" ]] && [[ "$(gh release view "$tag" --json body --jq .body)" == "Integrated Windows online installer for Subliminal's dual VKB enhanced profile. Run Setup.cmd after extraction. Windows static tests passed; actual driver installation, physical devices and Star Citizen 5.0 gameplay remain to be verified. Third-party dependencies are retrieved from their official publishers. Steam Controller/reWASD is separate. See README and AUDIT." ]]; then
-              gh release edit "$tag" --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.6 RC" --notes "Windows online installer independently developed by BlackReach Special Ops for Star Citizen dual VKB HOSAS. Upstream credit: Subliminal (Subs Curated Bindings) for the VKB Enhanced 4.10 LIVE keybindings and setup workflow; BlackReach developed the installer, automation, device detection, integration and packaging. Joystick Gremlin, vJoy and HidHide are independently maintained third-party dependencies retrieved from their official publishers. Run Setup.cmd after extraction. Windows static tests passed; actual driver installation, physical devices and Star Citizen 5.0 gameplay remain to be verified. Steam Controller/reWASD is separate. No upstream endorsement is implied. See README and AUDIT. The original ZIP and checksum remain unchanged; the source branch contains the corrected startup banner and viewer branding. See https://github.com/BlackReach-Special-ops/HOSAS-Configurator/tree/release/v0.6-gremlin-installer-rc."
-            fi
-            echo "Release already exists; tag and assets preserved."
+            echo "Release exists; retaining immutable-by-policy assets."
             exit 0
           fi
-          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.6-RC.zip dist/BlackReach-HOSAS-Gremlin-0.6-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.6 RC" --notes "Windows online installer independently developed by BlackReach Special Ops for Star Citizen dual VKB HOSAS. Upstream credit: Subliminal (Subs Curated Bindings) for the VKB Enhanced 4.10 LIVE keybindings and setup workflow; BlackReach developed the installer, automation, device detection, integration and packaging. Joystick Gremlin, vJoy and HidHide are independently maintained third-party dependencies retrieved from their official publishers. Run Setup.cmd after extraction. Windows static tests passed; actual driver installation, physical devices and Star Citizen 5.0 gameplay remain to be verified. Steam Controller/reWASD is separate. No upstream endorsement is implied. See README and AUDIT."
+          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.7-RC.zip dist/BlackReach-HOSAS-Gremlin-0.7-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.7 RC" --notes "Repair candidate superseding v0.6. Gremlin-recommended vJoy with companion tools, explicit verification of the two virtual controllers, vendor hash and Windows signature checks, resumable setup logs, safer HidHide sequencing and verified Star Citizen XML deployment. Extract the ZIP and run Setup.cmd; resume after requested reboots. Use Clear then Standard once deployment completes. Upstream: Subliminal (Subs Curated Bindings), 4.10 LIVE enhanced dual VKB profile. BlackReach developed installer and integration. Independent third-party software retrieved from official publishers. Windows automated static and vendor downloads checks passed; actual Windows driver installation, VKB hardware and SC LIVE gameplay still require testing. JoyToKey and Steam Controller/reWASD remain separate. See README and AUDIT."
