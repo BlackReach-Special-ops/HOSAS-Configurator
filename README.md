@@ -16,4 +16,4 @@
 No third-party binaries or upstream profiles are redistributed. Do not use the old automatic active-XML merge. The previous v0.4 remains in repository history. 
 
 ## Related, independent project
-Steam Controller 2026 for Star Citizen uses **reWASD**, not Gremlin, vJoy, HidHide or JoyToKey. It is a separate project, not a HOSAS configuration or installer component. A repository link will be added once its standalone repository exists.
+Steam Controller 2026 for Star Citizen uses **reWASD**, not Gremlin, vJoy, HidHide or JoyToKey. It is a separate project, not a HOSAS configuration or installer component. [Steam Controller 2026 — separate reWASD project](https://github.com/BlackReach-Special-ops/Steam-Controller-2026).
