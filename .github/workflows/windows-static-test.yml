@@ -1,7 +1,7 @@
-name: Gremlin 0.8 Windows validation and RC package
+name: Gremlin 0.9 Windows validation and RC package
 on:
   push:
-    branches: ['release/v0.8-gremlin-installer-rc']
+    branches: ['release/v0.9-gremlin-installer-rc']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,12 +10,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Offline viewer route and interaction tests
+        run: node Test-Viewer.js
       - name: Windows PowerShell, fixture and vendor asset checks (no driver installation)
         shell: powershell
         run: .\Test-Installer.ps1
   publish:
     needs: static
-    if: github.ref == 'refs/heads/release/v0.8-gremlin-installer-rc'
+    if: github.ref == 'refs/heads/release/v0.9-gremlin-installer-rc'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,19 +29,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.8
-          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.8/
-          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.8-RC.zip BlackReach-HOSAS-Gremlin-0.8)
-          (cd dist && unzip -tq BlackReach-HOSAS-Gremlin-0.8-RC.zip && sha256sum BlackReach-HOSAS-Gremlin-0.8-RC.zip > BlackReach-HOSAS-Gremlin-0.8-RC.zip.sha256)
+          mkdir -p dist/BlackReach-HOSAS-Gremlin-0.9
+          cp Setup.cmd Setup.ps1 InstallerCore.ps1 DeviceProbe.cs Launch.cmd Launch.ps1 Rollback.cmd Rollback.ps1 Binding-Viewer.html source-manifest.json Test-Installer.ps1 Test-Viewer.js README.md AUDIT.md COMPARE.md dist/BlackReach-HOSAS-Gremlin-0.9/
+          (cd dist && zip -q -r BlackReach-HOSAS-Gremlin-0.9-RC.zip BlackReach-HOSAS-Gremlin-0.9)
+          (cd dist && unzip -tq BlackReach-HOSAS-Gremlin-0.9-RC.zip && sha256sum BlackReach-HOSAS-Gremlin-0.9-RC.zip > BlackReach-HOSAS-Gremlin-0.9-RC.zip.sha256)
       - name: Publish new prerelease (preserve prior release and assets)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.8-gremlin-installer-rc
+          tag=v0.9-gremlin-installer-rc
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release exists; retaining immutable-by-policy assets."
             exit 0
           fi
-          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.8-RC.zip dist/BlackReach-HOSAS-Gremlin-0.8-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.8 RC" --notes "Repair candidate superseding v0.7. Detects the field-reported missing/disabled vJoy driver even when companion applications exist; offers one explicit signed vendor repair, records targeted diagnostics and preserves existing service settings. Gremlin-recommended vJoy with companion tools, explicit verification of the two virtual controllers, vendor hash and Windows signature checks, resumable setup logs, safer HidHide sequencing and verified Star Citizen XML deployment. Extract the ZIP and run Setup.cmd; resume after requested reboots. Use Clear then Standard once deployment completes. Upstream: Subliminal (Subs Curated Bindings), 4.10 LIVE enhanced dual VKB profile. BlackReach developed installer and integration. Independent third-party software retrieved from official publishers. Windows automated static, recovery-decision and vendor download checks passed; actual Windows driver installation, VKB hardware and SC LIVE gameplay still require testing. JoyToKey and Steam Controller/reWASD remain separate. See README and AUDIT."
+          gh release create "$tag" dist/BlackReach-HOSAS-Gremlin-0.9-RC.zip dist/BlackReach-HOSAS-Gremlin-0.9-RC.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Advanced Installer — Gremlin Edition v0.9 RC" --notes "v0.9 RC supersedes v0.8 while retaining its signed vJoy repair and resumable state. On verified deployment, starts Joystick Gremlin with the local profile and activation requested; optional per-user Windows startup with normal UAC approval, desktop startup setting and rollback cleanup. Visual dual-stick control-group map, searchable/printable 155 unchanged routes, optional viewer at completion, clearer reboot/configure instructions. Extract ZIP and run Setup.cmd after any required reboot. Import Clear then Standard after checking Gremlin activation and virtual inputs. Upstream control profile: Subliminal (Subs Curated Bindings), 4.10 LIVE; BlackReach developed installer and integration. Windows automated static/vendor/fixture checks and offline viewer tests passed. Actual driver installation, Gremlin launch/activation, UAC startup, VKB hardware and SC LIVE gameplay remain physical-PC tests. JoyToKey and Steam Controller/reWASD are separate."

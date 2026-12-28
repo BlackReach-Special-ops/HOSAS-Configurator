@@ -10,6 +10,7 @@ try{
  $path=Join-Path $PSScriptRoot 'state.json'
  $s=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
  if((Read-Host 'Restore the pre-Gremlin physical stick visibility and optionally game/vJoy settings? Type ROLLBACK') -cne 'ROLLBACK'){return}
+ try{Set-GremlinStartup $PSScriptRoot $false}catch{Write-Warning "Startup shortcut not removed: $($_.Exception.Message)"}
  if($s.hidStarted){
    if((Run-Tool $s.hid @('--inv-state')).Trim() -ne '--inv-off'){throw 'HidHide polarity changed since installation. No automatic rollback.'}
    $before=@($s.hidBefore)
@@ -53,3 +54,4 @@ try{
  Move-Item -LiteralPath $path -Destination $archived
  Write-Host 'Rollback complete. Reboot before using JoyToKey. Vendor drivers and unused named presets are kept, not globally uninstalled.'
 }catch{Write-Host $_.Exception.Message -ForegroundColor Red;exit 1}
+

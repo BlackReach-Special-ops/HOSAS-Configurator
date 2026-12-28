@@ -57,7 +57,7 @@ try{
  New-Item -ItemType Directory -Path $root -Force|Out-Null
  $log=Join-Path $root ('setup-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff')+'.log')
  Start-Transcript -LiteralPath $log | Out-Null
- Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.8 RC'
+ Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.9 RC'
  Require-Closed
  if(![Environment]::Is64BitOperatingSystem -or ![Environment]::Is64BitProcess){throw 'Use Windows 10/11 x64 PowerShell.'}
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
@@ -65,8 +65,8 @@ try{
  $cache=Join-Path $root 'downloads'; New-Item -ItemType Directory -Path $cache -Force|Out-Null
  if(Test-Path -LiteralPath $statePath){$state=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}
  else {
-   $state=[pscustomobject]@{version='0.8';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
-   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.8 RC' -ForegroundColor Cyan
+   $state=[pscustomobject]@{version='0.9';vjoyRepairAttempted=$false;reboot='';live='';gremlin='';vjoy='';hid='';vjoyBefore='';vjoyStatusBefore='';vjoyChanged=$false;vjoyInstallAttempt=$false;hidInstallAttempt=$false;hidStarted=$false;hidBefore=@();appBefore=@();cloakBefore='';addedDevices=@();addedApps=@();profile='';backup='';completed=$false}
+   Write-Host 'BlackReach HOSAS Advanced Installer - Gremlin Edition 0.9 RC' -ForegroundColor Cyan
    Write-Host 'Will download official releases, install missing drivers, configure vJoy #1/#2, hide ONLY your two VKBs, prepare SC profiles and create launch/rollback shortcuts. Existing reWASD and keyboard/mouse mappings remain untouched.'
    if((Read-Host 'Type INSTALL to begin') -cne 'INSTALL'){return}
    Save-State
@@ -74,9 +74,10 @@ try{
  if($state.version -in @('0.6','0.7')){
    Write-Host "Resuming legacy $($state.version) state; preserving all existing backup and rollback records."
    $state | Add-Member -NotePropertyName vjoyRepairAttempted -NotePropertyValue $false -Force
-   $state.version='0.8';Save-State
+   $state.version='0.9';Save-State
  }
- if($state.version -ne '0.8'){throw 'Unknown installer state version. Do not overwrite it.'}
+ if($state.version -eq '0.8'){Write-Host 'Resuming 0.8 state; preserving driver repair and rollback history.';$state.version='0.9';Save-State}
+ if($state.version -ne '0.9'){throw 'Unknown installer state version. Do not overwrite it.'}
  # Save the rollback tools before any driver modifications.
  foreach($f in @('Setup.ps1','Setup.cmd','DeviceProbe.cs','source-manifest.json','InstallerCore.ps1','Rollback.ps1','Rollback.cmd','Launch.ps1','Launch.cmd','Binding-Viewer.html','COMPARE.md','README.md')){
    $from=Join-Path $PSScriptRoot $f;$to=Join-Path $root $f
@@ -190,7 +191,8 @@ try{
    $report|Set-Content -LiteralPath (Join-Path $root 'vjoy-before.txt');Save-State
    Write-Host "Current vJoy configurations:`n$report"
    Write-Warning 'vJoy IDs 1/2 are shared Windows devices. Other device IDs will not be changed.'
-   if((Read-Host 'Type CONFIGURE to set 1=128 buttons, 2=127 buttons, eight axes and four continuous POVs') -cne 'CONFIGURE'){return}
+   Write-Host 'Configuration step: both virtual controllers are required. This is ONE choice, not a choice between device 1 and 2.'
+   if((Read-Host 'Type CONFIGURE to create/configure BOTH vJoy devices (1=128 buttons; 2=127); each gets eight axes and four continuous POVs, then restart') -cne 'CONFIGURE'){return}
    $state.vjoyChanged=$true;Save-State
    if(!$ok1){Write-Host (Run-Tool $vjoy (Get-VJoyArgs 1 128))}
    if(!$ok2){Write-Host (Run-Tool $vjoy (Get-VJoyArgs 2 127))}
@@ -285,15 +287,24 @@ try{
  if($vvisible.Count -ne 2){throw "Expected two visible vJoy devices, found $($vvisible.Count). Other virtual devices are not modified."}
  Deploy-GamePresets
  $shell=New-Object -ComObject WScript.Shell
- foreach($entry in @(@('BlackReach HOSAS 0.6 - Gremlin','Launch.cmd'),@('BlackReach HOSAS 0.6 - Rollback','Rollback.cmd'),@('BlackReach HOSAS 0.6 - Binding Viewer','Binding-Viewer.html'))){
+ foreach($entry in @(@('BlackReach HOSAS 0.6 - Gremlin','Launch.cmd'),@('BlackReach HOSAS 0.6 - Rollback','Rollback.cmd'),@('BlackReach HOSAS 0.6 - Binding Viewer','Binding-Viewer.html'),@('BlackReach HOSAS - Startup settings','Launch.cmd'))){
    $link=$shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) ($entry[0]+'.lnk')))
-   $link.TargetPath=Join-Path $root $entry[1];$link.WorkingDirectory=$root;$link.Save()
+   $link.TargetPath=Join-Path $root $entry[1];$link.WorkingDirectory=$root
+   $link.Arguments=if($entry[0] -eq 'BlackReach HOSAS - Startup settings'){'-ManageStartup'}else{''}
+   $link.Save()
  }
  $state.completed=$true;Save-State
  if(Test-Path -LiteralPath $resume){Remove-Item -LiteralPath $resume}
  Write-Host 'Deployment complete. Gremlin profile and three Star Citizen presets verified on disk; no active Star Citizen XML changed. Physical input testing is still required.' -ForegroundColor Green
- Write-Host 'Launch Gremlin from the desktop, test the virtual sticks in joy.cpl, then import Clear followed by Standard in SC. Precision is optional.'
- Start-Process -FilePath (Join-Path $root 'Binding-Viewer.html')
+ Write-Host 'Starting Joystick Gremlin with the installed profile and requesting activation...'
+ & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Launch.ps1')
+ if($LASTEXITCODE -ne 0){Write-Warning 'Deployment files are complete, but Gremlin launch failed. Use the desktop Gremlin launcher after resolving the error; do not play yet.'}
+ try{
+   $choice=Read-Host 'Optional: start Gremlin at Windows sign-in (normal UAC approval required)? Type ON or OFF, or Enter to keep current setting'
+   if($choice -in @('ON','OFF')){Set-GremlinStartup $root ($choice -eq 'ON')}
+ }catch{Write-Warning "Startup preference not changed: $($_.Exception.Message)"}
+ Write-Host 'Check that Gremlin is active, test both virtual sticks in joy.cpl, then import Clear followed by Standard in SC. Precision is optional.'
+ if((Read-Host 'Open the dual-stick binding guide now? [Y/n]') -ne 'n'){try{Start-Process -FilePath (Join-Path $root 'Binding-Viewer.html')}catch{Write-Warning 'Open Binding Viewer from the desktop instead.'}}
 } catch {
  Write-Host $_.Exception.Message -ForegroundColor Red
  Write-Host $_.ScriptStackTrace

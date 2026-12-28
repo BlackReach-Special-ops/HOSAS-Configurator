@@ -1,4 +1,7 @@
-# Verification record — 0.8 RC
+# Verification record — 0.9 RC
+
+0.9 preserves the 0.8 repair and preset transformations. New checks exercise launch argument quoting, Startup shortcut ownership and the 155-route offline viewer (unchanged source dataset SHA-256). The setup requests Gremlin activation after deployment; actual Windows process launch, activation, UAC at sign-in, hardware and game behavior require physical-PC testing. The viewer uses upstream control labels, not verified physical positions. The earlier 0.8 user screenshot showed a working vJoy 2.1.9 driver with ID 1 free before configuring both devices; it does not prove complete deployment.
+
 
 Field report after v0.7: both actual vendor CLI outputs read "vJoy driver is not installed or disabled"; the user reported a registered vjoy service (Stopped, Manual) and no vJoy-named PnP device in their query. The exact cause of the driver failing to start is not established. v0.7 wrongly skipped repair when both tool EXEs existed. This revision classifies that exact dual report, offers one explicitly approved vendor repair, exports existing service registry settings, captures targeted PnP/service/driver and recent Code Integrity logs, and refuses blocked, disabled or already attempted recovery. No security changes or forced service start. Local PowerShell 7.7.1 parser passed all five scripts and decision tests against the actual two user reports: OfferRepair, Disabled, Blocked, AlreadyAttempted, RollbackFirst, NoRepair. Windows CI adds the existing package checks. Driver installation and Windows hardware validation remain pending.
 

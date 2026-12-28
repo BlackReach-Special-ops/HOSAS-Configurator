@@ -6,6 +6,11 @@ foreach($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File)
  [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
  if($errors.Count){throw "Syntax error in $($file.Name): $($errors -join '; ')"}
 }
+# Pure launch argument and startup ownership checks (no process or shortcut changes).
+if((Get-GremlinLaunchArgs 'C:\Example Folder\profile.xml') -cne '--profile "C:\Example Folder\profile.xml" --enable'){throw 'Gremlin launch flags invalid'}
+$rejected=$false;try{Get-GremlinLaunchArgs 'invalid"profile' | Out-Null}catch{$rejected=$true}
+if(!$rejected){throw 'Invalid launch argument accepted'}
+if(!(Test-GremlinStartupOwner 'C:\Example Folder\Launch.cmd' 'C:\Example Folder') -or (Test-GremlinStartupOwner 'C:\Other\Launch.cmd' 'C:\Example Folder')){throw 'Startup ownership check failed'}
 if(!(Test-VJoyReport 'vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4' 1 128)){throw 'vJoy config test failed'}
 if(Test-VJoyReport 'vJoyConfig 2 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -p 4' 2 127){throw 'vJoy mismatch not detected'}
 if(Test-VJoyReport 'vJoyConfig 1 -f -a X Y Z Rx Ry Rz Sl0 Sl1 -b 128 -s 4' 1 128){throw 'POV mismatch not detected'}

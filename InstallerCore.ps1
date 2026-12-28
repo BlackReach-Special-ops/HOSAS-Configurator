@@ -216,3 +216,29 @@ function Backup-VJoyService([string]$root) {
    Write-Host "Saved vJoy service registry backup: $backup (manual reference only)."
  }
 }
+
+# Startup is opt-in and scoped to the current Windows user's Startup folder.
+function Get-GremlinLaunchArgs([string]$profile){
+ if([string]::IsNullOrWhiteSpace($profile) -or $profile.Contains('"')){throw 'Invalid Gremlin profile path.'}
+ return ('--profile "'+$profile+'" --enable')
+}
+function Get-GremlinStartupLink {
+ Join-Path ([Environment]::GetFolderPath('Startup')) 'BlackReach HOSAS - Gremlin.lnk'
+}
+function Test-GremlinStartupOwner([string]$target,[string]$root){
+ return ($target -ieq (Join-Path $root 'Launch.cmd'))
+}
+function Set-GremlinStartup([string]$root,[bool]$enabled){
+ $path=Get-GremlinStartupLink
+ $shell=New-Object -ComObject WScript.Shell
+ if(Test-Path -LiteralPath $path){
+   $link=$shell.CreateShortcut($path)
+   if(!(Test-GremlinStartupOwner $link.TargetPath $root) -or $link.Arguments){throw 'Startup shortcut belongs to another configuration; leaving it untouched.'}
+   if(!$enabled){Remove-Item -LiteralPath $path -ErrorAction Stop}
+ }elseif($enabled){
+   $link=$shell.CreateShortcut($path)
+   $link.TargetPath=Join-Path $root 'Launch.cmd'
+   $link.WorkingDirectory=$root
+   $link.Save()
+ }
+}
