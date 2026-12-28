@@ -1,0 +1,84 @@
+{
+  "L": {
+    "buttons": {
+      "trigger": 1,
+      "top": 3,
+      "side": 4,
+      "red": 5,
+      "shift": 16,
+      "a1": 7,
+      "a2": 8,
+      "a3": 9,
+      "a4": 10,
+      "a5": 11,
+      "b1": 12,
+      "b2": 13,
+      "b3": 14,
+      "b4": 15,
+      "c1": 17,
+      "c2": 18,
+      "c3": 19,
+      "c4": 20,
+      "aux1": 21,
+      "aux2": 22,
+      "wheel1": 23,
+      "wheel2": 24,
+      "wheel3": 25,
+      "wheel4": 26,
+      "base1": 27,
+      "base2": 28,
+      "base3": 29
+    },
+    "axes": {
+      "x": 1,
+      "y": 2,
+      "twist": 3
+    },
+    "invert": {
+      "x": false,
+      "y": false,
+      "twist": false
+    }
+  },
+  "R": {
+    "buttons": {
+      "trigger": 1,
+      "top": 3,
+      "side": 4,
+      "red": 5,
+      "shift": 16,
+      "a1": 7,
+      "a2": 8,
+      "a3": 9,
+      "a4": 10,
+      "a5": 11,
+      "b1": 12,
+      "b2": 13,
+      "b3": 14,
+      "b4": 15,
+      "c1": 17,
+      "c2": 18,
+      "c3": 19,
+      "c4": 20,
+      "aux1": 21,
+      "aux2": 22,
+      "wheel1": 23,
+      "wheel2": 24,
+      "wheel3": 25,
+      "wheel4": 26,
+      "base1": 27,
+      "base2": 28,
+      "base3": 29
+    },
+    "axes": {
+      "x": 1,
+      "y": 2,
+      "twist": 3
+    },
+    "invert": {
+      "x": false,
+      "y": false,
+      "twist": false
+    }
+  }
+}
