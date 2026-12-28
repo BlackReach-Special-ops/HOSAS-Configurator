@@ -1,6 +1,3 @@
-# Static audit
-- Source commit e784de24d82ed1c3002fd94b8f0fa9feb7a64e00: 3 original XML documents retrieved, parsed, Git blob identities and SHA-256 checked.
-- Gremlin: 141 explicit physical input nodes; 334 library actions including root nodes, 143 map-to-vJoy actions, 12 response curves, mode changes, tempo, macro and mouse actions.
-- SC layout: 438 js1/js2 records preserved in independent Python filtering test; clear preset: 272 preserved. Non-joystick rebinds suppressed. Neither active XML nor remapper configuration is edited.
-- Viewer: 155 explicit routes extracted from recursive action references; 31 unmatched game routes may be intentional external or unused/cleared virtual outputs. Not all physical labels or inherited/POV behavior can be determined from the XML alone.
-- Windows PowerShell, Gremlin conversion, vJoy/HidHide driver operation and 5.0 action IDs in LIVE require runtime validation. Never treat static validation as a completed deployment test.
+# Verification record — 0.6 RC
+Static independent Python checks against all three exact original source files: SHA256 match; 73/68 GUID substitutions preserved the 334-action library; 438 layout and 272 clear joystick records preserved; precision variant changes only two vJoy X/Y deadzones, with the joystick action list unchanged. Binding viewer JavaScript syntax checked using Node.
+Vendor documentation confirms R16.2 profile compatibility, vJoy settings and HidHide CLI; R16.2 tagged source confirms --profile and --enable. Brunner vJoy tagged source confirms -t -c and -a/-b/-p configuration syntax. A Windows PowerShell parser, fixture transformation and C# compiler test is included in Test-Installer.ps1 (no live driver changes). The CI workflow is intended to run this on Windows. No physical hardware or Star Citizen gameplay tested, and no claim that 4.10 action IDs are all valid in 5.0. This is an online bootstrap installer; third-party binaries not redistributed.

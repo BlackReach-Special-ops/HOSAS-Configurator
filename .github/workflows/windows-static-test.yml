@@ -1,0 +1,15 @@
+name: Windows installer static test
+on:
+  push:
+    branches: ['release/v0.6-gremlin-installer-rc']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PowerShell and pinned XML transforms (no drivers)
+        shell: powershell
+        run: .\Test-Installer.ps1
