@@ -123,7 +123,7 @@ class TestInstall(unittest.TestCase):
             b.write_package(args)
             args.out=str(Path(tmp)/"voice");args.voice=True
             result=b.write_package(args)
-            for name in ("BlackReach-Native-Advanced-Gremlin.xml","layout_BlackReach_Native_Advanced_Standard_exported.xml"):
+            for name in ("BlackReach-Native-Advanced-Gremlin.xml","layout_BlackReach_Native_Advanced_v03_Standard_exported.xml"):
                 self.assertEqual((Path(tmp)/"plain"/name).read_bytes(),(Path(args.out)/name).read_bytes())
             self.assertIn("Voice-Companion/"+install.VOICE_XML,result["sha256"])
 

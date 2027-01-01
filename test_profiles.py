@@ -11,7 +11,7 @@ def compile(**kw):
 class TestCompiler(unittest.TestCase):
     def test_reference(self):
         self.assertEqual(b.required_keys(),b.reference_catalog())
-        self.assertEqual(len(b.required_keys()),156)
+        self.assertEqual(len(b.required_keys()),158)
     def test_graph(self):
         gg,sc,report,missing,out=compile()
         self.assertEqual(gg.get("version"),"14")

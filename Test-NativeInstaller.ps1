@@ -30,3 +30,35 @@ if(!$Offline){
  }finally{Remove-Item -LiteralPath $dir -Recurse -Force}
 }
 Write-Host 'PASS: PowerShell syntax, compatible vJoy capabilities, repair guards, launch argument quoting, exact device role checks; vendor downloads/signatures and probe compile when online. No driver or hardware execution.'
+
+# Synthetic exported layouts only: test cleanup without accessing game or
+# Wingman folders. Exact duplicates are marked, no automatic deletion.
+$testRoot=Join-Path ([IO.Path]::GetTempPath()) ('BlackReach-cleanup-test-'+[guid]::NewGuid().ToString('N'))
+$maps=Join-Path $testRoot 'Mappings';$archive=Join-Path $testRoot 'Archived'
+New-Item -ItemType Directory -Path $maps -Force|Out-Null
+try{
+ $kb='<ActionMaps profileName="Old keyboard"><actionmap name="example"><action name="x"><rebind input="kb1_x"/></action></actionmap></ActionMaps>'
+ $joy='<ActionMaps profileName="Old joystick"><actionmap name="example"><action name="x"><rebind input="js1_x"/></action></actionmap></ActionMaps>'
+ Set-Content -LiteralPath (Join-Path $maps 'layout_old_keyboard_exported.xml') -Value $kb
+ Set-Content -LiteralPath (Join-Path $maps 'layout_old_keyboard_copy_exported.xml') -Value $kb
+ Set-Content -LiteralPath (Join-Path $maps 'layout_BlackReach_Wingman_exported.xml') -Value $kb
+ Set-Content -LiteralPath (Join-Path $maps 'layout_BlackReach_Native_Advanced_v03_Standard_exported.xml') -Value $joy
+ Set-Content -LiteralPath (Join-Path $maps 'layout_unique_joystick_exported.xml') -Value $joy
+ Set-Content -LiteralPath (Join-Path $testRoot 'actionmaps.xml') -Value $kb
+ Set-Content -LiteralPath (Join-Path $maps 'user.cfg') -Value 'not a layout'
+ $current=Join-Path $maps 'layout_BlackReach_Native_Advanced_v03_Standard_exported.xml'
+ $rows=@(Get-MappingInventory $maps $current)
+ if($rows.Count -ne 5){throw 'Export inventory did not classify exact expected files'}
+ $old=@($rows|Where-Object{$_.name -eq 'layout_old_keyboard_copy_exported.xml'})
+ if($old.Count -ne 1 -or !$old[0].duplicate -or $old[0].kind -ne 'keyboard/mouse'){throw 'Duplicate keyboard layout classification failed'}
+ $protected=@($rows|Where-Object{$_.protected})
+ if($protected.Count -ne 2){throw 'Wingman or current layout not protected'}
+ $failed=$false;try{Archive-MappingSelection $maps $archive $protected $current|Out-Null}catch{$failed=$true}
+ if(!$failed -or (Test-Path -LiteralPath $archive)){throw 'Protected archive not rejected safely'}
+ $selected=@(Archive-MappingSelection $maps $archive $old $current)
+ if($selected.Count -ne 1 -or (Test-Path -LiteralPath $old[0].path) -or !(Test-Path -LiteralPath (Join-Path $archive $old[0].name))){throw 'Archive operation failed'}
+ if((Get-FileHash -LiteralPath (Join-Path $archive $old[0].name)).Hash -ne $old[0].hash){throw 'Archive backup differs'}
+ foreach($f in @('layout_old_keyboard_exported.xml','layout_BlackReach_Wingman_exported.xml','layout_BlackReach_Native_Advanced_v03_Standard_exported.xml','layout_unique_joystick_exported.xml','user.cfg')){if(!(Test-Path -LiteralPath (Join-Path $maps $f))){throw "Unselected file changed: $f"}}
+ if(!(Test-Path -LiteralPath (Join-Path $testRoot 'actionmaps.xml')) -or !(Test-Path -LiteralPath (Join-Path $archive 'manifest.json'))){throw 'Active profile or archive manifest missing'}
+ Write-Host 'PASS: duplicate keyboard exports classified, protected current/Wingman files rejected, selected exports archived and hash verified; active and unrelated files preserved.'
+}finally{Remove-Item -LiteralPath $testRoot -Recurse -Force}

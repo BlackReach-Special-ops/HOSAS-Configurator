@@ -1,4 +1,4 @@
-param([ValidateSet('Prepare','Deploy','Rollback','Launch')][string]$Mode='Prepare',[string]$Package='', [string]$Live='', [string]$Profile='', [string]$LeftGuid='', [string]$RightGuid='')
+param([ValidateSet('Prepare','Deploy','Rollback','Launch','Cleanup')][string]$Mode='Prepare',[string]$Package='', [string]$Live='', [string]$Profile='', [string]$LeftGuid='', [string]$RightGuid='')
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'BlackReach-HOSAS\Native-Advanced'
 # Normal UAC for system driver setup. No scheduled task or security bypass.
@@ -46,16 +46,24 @@ function Start-Native($d){
  if($p.WaitForExit(4000)){throw "Gremlin exited during startup (code $($p.ExitCode))."}
  $d.completed=$true;Save-Json $deploymentPath $d
  Write-Host 'DEPLOYMENT COMPLETE: verified exported SC mapping, HidHide and vJoy visibility; Gremlin launched with profile and activation requested.' -ForegroundColor Green
- Write-Host 'Check Gremlin activation, both PTT inputs and axes. Import only the two joystick slots in Star Citizen. No active actionmaps or Wingman keybinds were changed.'
+ Write-Host 'Check Gremlin activation, both PTT inputs and all six axes at neutral in joy.cpl. Import only the new v03 profile and two joystick slots in Star Citizen. No active actionmaps or Wingman keybinds were changed.'
 }
 try{
  Start-Transcript -LiteralPath $log|Out-Null
- Write-Host "BlackReach Native Advanced 0.2.0 Preview - $Mode"
+ Write-Host "BlackReach Native Advanced 0.3.0 Preview - $Mode"
  Require-Closed
  if(![Environment]::Is64BitOperatingSystem -or ![Environment]::Is64BitProcess){throw 'Use Windows x64.'}
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
  $state=if(Test-Path -LiteralPath $statePath){Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json}else{[pscustomobject]@{reboot='';repairAttempted=$false;vjoyTried=$false;hidTried=$false;configTried=$false}}
  $prior=if(Test-Path -LiteralPath $deploymentPath){Get-Content -LiteralPath $deploymentPath -Raw|ConvertFrom-Json}else{$null}
+ if($Mode -eq 'Cleanup'){
+   if(!$Live -and $prior -and $prior.mapping){$Live=$prior.mapping -replace '\\USER\\Client\\0\\Controls\\Mappings\\[^\\]+$',''}
+   if(!$Live -or !(Test-Path -LiteralPath (Join-Path $Live 'Bin64\StarCitizen.exe') -PathType Leaf)){$Live=(Read-Host 'Path to Star Citizen LIVE folder').Trim('"')}
+   if(!(Test-Path -LiteralPath (Join-Path $Live 'Bin64\StarCitizen.exe') -PathType Leaf)){throw 'Select actual Star Citizen LIVE folder.'}
+   $current=if($prior){$prior.mapping}else{''}
+   Review-MappingExports (Join-Path $Live 'USER\Client\0\Controls\Mappings') $root $current
+   Write-Host 'Export review complete. No active actionmaps or Wingman AI settings changed.';exit 0
+ }
  if($Mode -eq 'Rollback'){
    if(!$prior){throw 'No Native Advanced deployment recorded.'}
    Ask 'Remove only the HidHide entries added by Native Advanced? Shared drivers and SC files remain installed.' 'ROLLBACK'
@@ -190,17 +198,18 @@ try{
    }
  }
  Copy-Checked $exports[0].FullName $mapping
+ Review-MappingExports $maps $root $mapping
  # Save owned entries before changing HidHide; retain earlier ownership on update.
  $newDevices=@($endpoints|Where-Object{$_ -notin $hidden})
  $newApps=@($gremlin|Where-Object{$_ -notin $allowed})
  $d=[pscustomobject]@{completed=$false;gremlin=$gremlin;vjoy=$vjoy;hid=$hid;probe=$probe;endpoints=$endpoints;profile=$profilePath;profileHash=(Get-FileHash -LiteralPath $profilePath).Hash;mapping=$mapping;mappingHash=(Get-FileHash -LiteralPath $mapping).Hash;hiddenBefore=if($prior){@($prior.hiddenBefore)}else{$hidden};cloakBefore=if($prior){$prior.cloakBefore}else{$cloak};addedDevices=@(@($prior.addedDevices)+$newDevices|Where-Object{$_}|Select-Object -Unique);addedApps=@(@($prior.addedApps)+$newApps|Where-Object{$_}|Select-Object -Unique)}
  # The launcher and rollback are saved before applying cloak changes.
- foreach($f in @('Setup-Native.ps1','DependencyCore.ps1','Launch-Native.cmd','Rollback-Native.cmd')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $root -Force}
+ foreach($f in @('Setup-Native.ps1','DependencyCore.ps1','Launch-Native.cmd','Rollback-Native.cmd','Cleanup-Mappings.cmd')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $root -Force}
  Save-Json $deploymentPath $d
  $shell=New-Object -ComObject WScript.Shell
  $viewer=$shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'BlackReach Native HOSAS - Binding Viewer.lnk'))
  $viewer.TargetPath=Join-Path $package 'Binding-Viewer.html';$viewer.WorkingDirectory=$package;$viewer.Save()
- foreach($entry in @(@('BlackReach Native HOSAS','Launch-Native.cmd'),@('BlackReach Native HOSAS - Rollback','Rollback-Native.cmd'))){
+ foreach($entry in @(@('BlackReach Native HOSAS','Launch-Native.cmd'),@('BlackReach Native HOSAS - Rollback','Rollback-Native.cmd'),@('BlackReach Native HOSAS - Export Cleanup','Cleanup-Mappings.cmd'))){
   $shortcut=$shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) ($entry[0]+'.lnk')));$shortcut.TargetPath=Join-Path $root $entry[1];$shortcut.WorkingDirectory=$root;$shortcut.Save()
  }
  foreach($a in $newApps){Run-Tool $hid @('--app-reg',$a)|Out-Null}

@@ -197,3 +197,82 @@ function Save-Json([string]$path,$data){
  $data|ConvertTo-Json -Depth 10|Set-Content -LiteralPath "$path.tmp" -Encoding UTF8
  Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
 }
+
+# Read-only classification of exported profiles. Never scan active actionmaps,
+# config folders, user.cfg, or Wingman AI application directories.
+function Get-MappingInventory([string]$maps,[string]$current=''){
+ if(!(Test-Path -LiteralPath $maps -PathType Container)){return @()}
+ $rows=@(foreach($f in Get-ChildItem -LiteralPath $maps -Filter 'layout_*.xml' -File){
+   if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+   if($f.Length -gt 20000000){continue}
+   try{
+     $settings=New-Object System.Xml.XmlReaderSettings
+     $settings.DtdProcessing=[System.Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null
+     $reader=[System.Xml.XmlReader]::Create($f.FullName,$settings)
+     try{$xml=New-Object System.Xml.XmlDocument;$xml.XmlResolver=$null;$xml.Load($reader)}finally{$reader.Close()}
+     if($xml.DocumentElement.Name -ne 'ActionMaps'){continue}
+     $keys=@($xml.SelectNodes('//rebind')|ForEach-Object{$_.GetAttribute('input')})
+     $keyboard=@($keys|Where-Object{$_ -match '^(?i:kb\d*_|mouse\d*_)'}).Count -gt 0
+     $joystick=@($keys|Where-Object{$_ -match '^(?i:js\d+_)'}).Count -gt 0
+     $kind=if($keyboard -and $joystick){'mixed keyboard/mouse + joystick'}elseif($keyboard){'keyboard/mouse'}elseif($joystick){'joystick'}else{'other/empty'}
+     $name=$xml.DocumentElement.GetAttribute('profileName')
+     $protected=($f.FullName -ieq $current -or ($f.Name+' '+$name) -match '(?i)wingman|native_advanced_v03')
+     $legacy=($f.Name+' '+$name) -match '(?i)BlackReach[_ -]?(?:Gremlin[_ -]?06|Native[_ -]Advanced[_ -](?:Standard|Precision))|layout_(?:ENH_NXT|SUB_Clear)_'
+     [pscustomobject]@{name=$f.Name;path=$f.FullName;kind=$kind;profile=$name;hash=(Get-FileHash -LiteralPath $f.FullName).Hash;protected=$protected;legacy=$legacy;duplicate=$false}
+   }catch{Write-Warning "Skipped unreadable/non-profile XML: $($f.Name)"}
+ })
+ foreach($g in @($rows|Group-Object hash|Where-Object{$_.Count -gt 1})){foreach($r in $g.Group){$r.duplicate=$true}}
+ return @($rows|Sort-Object -Property @{Expression='protected';Descending=$false},@{Expression='legacy';Descending=$true},@{Expression='duplicate';Descending=$true},name)
+}
+function Archive-MappingSelection([string]$maps,[string]$archive,[object[]]$rows,[string]$current=''){
+ if(!$rows.Count){return @()}
+ $mapRoot=[IO.Path]::GetFullPath($maps).TrimEnd([IO.Path]::DirectorySeparatorChar)
+ $archiveRoot=[IO.Path]::GetFullPath($archive).TrimEnd([IO.Path]::DirectorySeparatorChar)
+ if($archiveRoot -ieq $mapRoot -or $archiveRoot.StartsWith($mapRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Archive must be outside active Mappings directory.'}
+ # Revalidate every selection against fresh inventory before changing files.
+ $fresh=@(Get-MappingInventory $maps $current)
+ $selected=@()
+ foreach($row in $rows){
+   $hits=@($fresh|Where-Object{$_.path -ieq $row.path -and $_.hash -eq $row.hash -and !$_.protected})
+   if($hits.Count -ne 1){throw "Export changed, is protected, or could not be verified: $($row.name)"}
+   $selected+=$hits[0]
+ }
+ if(@($selected.path|Select-Object -Unique).Count -ne $selected.Count){throw 'Duplicate selection.'}
+ New-Item -ItemType Directory -Path $archive -ErrorAction Stop|Out-Null
+ $manifest=@()
+ foreach($r in $selected){
+   $dest=Join-Path $archive $r.name
+   Copy-Item -LiteralPath $r.path -Destination $dest -ErrorAction Stop
+   if((Get-FileHash -LiteralPath $dest).Hash -ne $r.hash){throw "Archive verification failed: $($r.name)"}
+   $manifest+=[pscustomobject]@{source=$r.path;archive=$dest;sha256=$r.hash;kind=$r.kind}
+ }
+ # All backups verified and manifest persisted BEFORE deleting any originals.
+ Save-Json (Join-Path $archive 'manifest.json') $manifest
+ foreach($r in $selected){
+   $f=Get-Item -LiteralPath $r.path -ErrorAction Stop
+   if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $r.path).Hash -ne $r.hash){throw "Export changed during archive: $($r.name). Verified backups retained."}
+   Remove-Item -LiteralPath $r.path -ErrorAction Stop
+ }
+ return $manifest
+}
+function Review-MappingExports([string]$maps,[string]$root,[string]$current=''){
+ $rows=@(Get-MappingInventory $maps $current)
+ if(!$rows.Count){Write-Host 'No exported layouts found for cleanup.';return}
+ Write-Host 'Review Star Citizen exported profiles only. Active actionmaps and Wingman AI settings are untouched.' -ForegroundColor Cyan
+ for($i=0;$i -lt $rows.Count;$i++){
+   $r=$rows[$i];$flag=if($r.protected){'PROTECTED'}elseif($r.legacy){'OLD PROFILE'}elseif($r.duplicate){'EXACT DUPLICATE'}else{'UNIQUE / REVIEW'}
+   Write-Host ("[{0}] {1} | {2} | {3}" -f ($i+1),$r.name,$r.kind,$flag)
+ }
+ $choice=Read-Host 'Enter comma-separated numbers of exports to archive, or Enter to keep everything'
+ if([string]::IsNullOrWhiteSpace($choice)){return}
+ if($choice -notmatch '^\s*\d+(?:\s*,\s*\d+)*\s*$'){throw 'Invalid selection. Nothing archived.'}
+ $ids=@($choice -split ','|ForEach-Object{[int]$_.Trim()}|Select-Object -Unique)
+ if(@($ids|Where-Object{$_ -lt 1 -or $_ -gt $rows.Count}).Count){throw 'Selection out of range. Nothing archived.'}
+ $selected=@($ids|ForEach-Object{$rows[$_-1]})
+ if(@($selected|Where-Object{$_.protected}).Count){throw 'A protected profile was selected. Nothing archived.'}
+ Write-Host ('Selected exports: '+($selected.name -join ', '))
+ if((Read-Host 'Type ARCHIVE to back up selected exports outside the game directory, then remove the originals') -cne 'ARCHIVE'){return}
+ $archive=Join-Path $root ('export-archive-'+(Get-Date -Format 'yyyyMMdd-HHmmssfff'))
+ $restored=@(Archive-MappingSelection $maps $archive $selected $current)
+ Write-Host "Archived $($restored.Count) exported profiles to $archive. Restore by copying the desired XML back to Mappings."
+}

@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/ltmajor42/StarCitizen_Streamdeck_Plugin/blob/83f383ab797d0662bdc8a2e2aebaadb342373e67/defaultProfile.xml",
-  "note": "Historical game-interface identifier reference only; not the current LIVE catalog or another community control profile. No original input assignments bundled.",
+  "note": "Historical game-interface identifier reference only; not the current LIVE catalog or another community control profile. No original input assignments bundled. Two weapon group action identifiers additionally verified in historical 4.10 exported action names; no original input assignments retained.",
   "actions": [
     [
       "spaceship_defensive",
@@ -537,6 +537,14 @@
     [
       "spaceship_weapons",
       "v_weapon_preset_attack"
+    ],
+    [
+      "spaceship_weapons",
+      "v_weapon_preset_fire_guns0"
+    ],
+    [
+      "spaceship_weapons",
+      "v_weapon_preset_fire_guns1"
     ],
     [
       "spaceship_weapons",

@@ -1,0 +1,50 @@
+name: Native Advanced 0.3.0 Windows checks and release
+on:
+  push:
+    branches: ['release/v0.3.0-native-advanced-preview']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native profile, PTT and voice preservation tests
+        run: |
+          python -m unittest -v test_profiles test_ptt test_hardware test_voice
+          python -m py_compile setup.py build_profiles.py design.py
+      - name: Check official dependencies and Windows scripts without installing drivers
+        shell: powershell
+        run: .\Test-NativeInstaller.ps1
+  publish:
+    needs: validate
+    if: github.ref == 'refs/heads/release/v0.3.0-native-advanced-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and verify
+        run: |
+          set -euo pipefail
+          mkdir -p dist/BlackReach-HOSAS-Native-Advanced-0.3.0
+          cp README.md Setup.cmd Setup-Native.ps1 DependencyCore.ps1 Launch-Native.cmd Rollback-Native.cmd Cleanup-Mappings.cmd Test-NativeInstaller.ps1 DeviceProbe.cs Hardware-map.example.json build_profiles.py design.py reference-actions.json setup.py test_profiles.py test_ptt.py test_hardware.py test_voice.py dist/BlackReach-HOSAS-Native-Advanced-0.3.0/
+          cp -r voice_companion downloads dist/BlackReach-HOSAS-Native-Advanced-0.3.0/
+          cd dist
+          zip -qr BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip BlackReach-HOSAS-Native-Advanced-0.3.0
+          unzip -tq BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip
+          sha256sum BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip > BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip.sha256
+      - name: Publish new preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.3.0-native-advanced-preview
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release already exists; preserving assets'; exit 0; fi
+          gh release create "$tag" dist/BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip dist/BlackReach-HOSAS-Native-Advanced-0.3.0-Preview.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "BlackReach HOSAS Native Advanced v0.3.0 Preview" --notes "Hardware-corrected Native Advanced preview. Physical VKB X/Y/Rz 1/2/6 now route to virtual X/Y/Z; actual A3/A4/C1 hardware groups and D1 pinky corrected; familiar pilot controls and two-stage weapon group triggers. Dedicated PTT: left A3 centre/F13 Discord, right D1 pinky/vJoy 2 button 127 Wingman. New v03 joystick-only import name. Existing Wingman keybinds and active actionmaps untouched. Review/archive obsolete SC exports with verified backups and protected current/Wingman layouts; standalone cleanup shortcut. All 29 profile/voice/axis/PTT tests plus Windows static and export archive tests passed; physical driver, axes, PTT and gameplay still need testing. No original community gameplay mappings copied. Independent JoyToKey and reWASD unchanged."

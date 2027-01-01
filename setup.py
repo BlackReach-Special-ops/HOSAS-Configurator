@@ -27,7 +27,7 @@ def candidate_live():
     return ""
 
 def run():
-    root=tk.Tk();root.title("BlackReach Native Advanced — experimental profile setup")
+    root=tk.Tk();root.title("BlackReach Native Advanced v0.3 — VKB setup")
     root.geometry("900x790");root.minsize(750,700)
     result=1
     frame=ttk.Frame(root,padding=18);frame.pack(fill="both",expand=True);frame.columnconfigure(1,weight=1)
@@ -74,7 +74,7 @@ def run():
         if folder:values["out"].set(str(Path(folder)/("BlackReach-"+stamp)))
     row(8,"New output folder","out",output)
     curve=row(9,"Response curve","curve");curve["values"]=("standard","precision");curve["state"]="readonly"
-    row(10,"SC left vJoy slot","lslot");row(11,"SC right vJoy slot","rslot")
+    row(10,"SC left joystick slot","lslot");row(11,"SC right joystick slot","rslot")
     row(12,"Star Citizen LIVE folder","live",lambda:values["live"].set(filedialog.askdirectory() or values["live"].get()))
     ttk.Label(frame,textvariable=status,wraplength=810).grid(row=13,column=0,columnspan=3,sticky="w",pady=10)
     accept=tk.BooleanVar(value=False)
@@ -83,17 +83,21 @@ def run():
     voice=tk.BooleanVar(value=False)
     ttk.Checkbutton(frame,text="Include Wingman AI Voice Companion (optional, adds a separate Gremlin profile)",variable=voice).grid(row=15,column=0,columnspan=3,sticky="w")
     ttk.Label(frame,text="Wingman AI detected; existing skills and keyboard command mappings will not be modified." if wingman else "Wingman AI not detected; voice profile can still be generated for later installation.").grid(row=16,column=0,columnspan=3,sticky="w")
-    ttk.Label(frame,text="Dedicated PTT: left a5 / F13 (Discord); right a5 / vJoy 2 button 127 (Wingman). Confirm physical IDs.",wraplength=810).grid(row=17,column=0,columnspan=3,sticky="w",pady=8)
+    ttk.Label(frame,text="Dedicated PTT: left A3 centre press / F13 (Discord); right D1 pinky / vJoy 2 button 127 (Wingman). X/Y/Rz physical axes 1/2/6.",wraplength=810).grid(row=17,column=0,columnspan=3,sticky="w",pady=8)
     def build():
         nonlocal result
         if not accept.get():
-            messagebox.showwarning("Experimental preview","Confirm the testing limitation.");return
+            messagebox.showwarning("Experimental preview","Confirm the testing limitation. Verify both physical twist axes are Rz (axis 6); never use the throttle slider for rotation.");return
         try:
             args=SimpleNamespace(left_guid=discovered.get(values["L"].get(),values["L"].get()),
                right_guid=discovered.get(values["R"].get(),values["R"].get()),catalog=values["catalog"].get() or None,
                accept_reference=historical.get(),hardware=values["hardware"].get() or None,
                out=values["out"].get(),curve=values["curve"].get(),left_slot=int(values["lslot"].get()),right_slot=int(values["rslot"].get()),voice=voice.get())
             if not args.out.strip():raise ValueError("Choose a new output directory")
+            if not args.catalog and not args.accept_reference:
+                if not messagebox.askyesno("Game action catalog","No native defaultProfile.xml selected. Use the bundled historical action catalog for this preview? LIVE compatibility must be checked in game."):
+                    return
+                historical.set(True);args.accept_reference=True
             live=Path(values["live"].get())
             if not (live/"Bin64"/"StarCitizen.exe").is_file():raise ValueError("Select the actual Star Citizen LIVE folder")
             r=b.write_package(args)
@@ -110,7 +114,7 @@ def run():
                     except OSError as e:voice_status+="\nSkill installation stopped: "+str(e)
                 else:voice_status+="\nInstall the skill later using voice_companion/Install-Voice.cmd --skill-only."
             profile="Voice-Companion/"+VOICE_XML if args.voice else "BlackReach-Native-Advanced-Gremlin.xml"
-            if not messagebox.askyesno("Deploy generated profile","Profiles generated. Deploy the named joystick export, configure HidHide only for the two verified VKBs and launch Gremlin? Existing Wingman keybinds will not be modified. A Windows restart may be required."+voice_status):
+            if not messagebox.askyesno("Deploy generated profile","Profiles generated. Deploy the new v03 joystick export, review obsolete exported game profiles, configure HidHide only for the two verified VKBs and launch Gremlin? Existing Wingman keybinds will not be modified. A Windows restart may be required."+voice_status):
                 messagebox.showinfo("Generated only","No deployment was performed. Files saved in "+args.out)
                 os.startfile(str(Path(args.out).resolve()))
                 return
@@ -120,7 +124,7 @@ def run():
                 "-LeftGuid",args.left_guid,"-RightGuid",args.right_guid])
             result=p.returncode
             if result==3010:messagebox.showwarning("Restart required","Restart Windows and rerun Setup.cmd. Deployment is not complete.")
-            elif result==10:messagebox.showinfo("Deployment files verified","Gremlin launched; confirm activation, test inputs, then import only the two SC joystick slots. Bind Discord to F13 and Wingman AI PTT to vJoy 2 button 127. Existing command mappings were not touched.")
+            elif result==10:messagebox.showinfo("Deployment files verified","Gremlin launched; confirm activation, check all six axes centred in joy.cpl, test each movement, then import the new v03 profile into only the two SC joystick slots. Bind Discord to F13 and Wingman AI PTT to vJoy 2 button 127. Existing command mappings were not touched.")
             else:messagebox.showerror("Deployment stopped","Read the latest log in %LOCALAPPDATA%\\BlackReach-HOSAS\\Native-Advanced. No success reported.")
             root.destroy()
         except Exception as e:

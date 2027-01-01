@@ -179,7 +179,7 @@ def compile_profiles(left_guid,right_guid,hw,catalog,curve="standard",slots=(1,2
             target_node=add(a,"target-mode");prop(target_node,"name","string",target)
             root_input(mode,side,"button",ctl,[ident])
             report.append({"mode":mode,"side":side,"control":ctl,"physical":hw[side]["buttons"][ctl],"label":"Hold "+target if ctl=="shift" else "Select "+target,"status":"mode"})
-    name="BlackReach_Native_Advanced_"+curve.title()
+    name="BlackReach_Native_Advanced_v03_"+curve.title()
     sc=ET.Element("ActionMaps",version="1",optionsVersion="2",rebindVersion="2",profileName=name)
     head=add(sc,"CustomisationUIHeader",label=name,description="Independent experimental joystick-only layout",image="")
     devices=add(head,"devices")
@@ -211,13 +211,13 @@ def viewer(report,missing,verified,curve,slots,hw):
         rows.append(f'<section><h2>{h(mode)}</h2><table><thead><tr><th>Hand</th><th>Control / ID</th><th>Action</th><th>Output</th></tr></thead><tbody>')
         for r in report:
             if r["mode"]!=mode:continue
-            rows.append(f'<tr><td>{h(r["side"])}</td><td>{h(r["control"])} / {r["physical"]}</td><td>{h(r["label"])}</td><td>{h(r.get("virtual",r["status"]))}</td></tr>')
+            rows.append(f'<tr><td>{h(r["side"])}</td><td>{h(d.PHYSICAL_LABELS.get(r["control"],r["control"]))} / {r["physical"]}</td><td>{h(r["label"])}</td><td>{h(r.get("virtual",r["status"]))}</td></tr>')
         rows.append("</tbody></table></section>")
     axes="".join(f'<li>{side} · {h(ctl)} axis {hw[side]["axes"][ctl]} → {h(", ".join(c.label for c in cmds))}</li>' for (side,ctl),cmds in d.AXIS_COMMANDS.items())
-    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackReach Native Advanced — bindings</title><style>body{margin:auto;max-width:1100px;padding:18px;background:#080e16;color:#e4e9ee;font:16px system-ui}h1,h2{color:#d8b477}section{background:#101923;padding:14px;border:1px solid #354b5e;border-radius:8px;margin:12px 0}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #354b5e;text-align:left}th{color:#8ad8e1}input{width:95%;padding:12px;background:#182b3a;border:1px solid #d8b477;color:white}small{color:#d8b477}@media print{body{background:white;color:black}section{background:white}h1,h2,th,small{color:black}}</style><h1>BlackReach Native Advanced</h1>"""+f'<p>{h(warning)} · {h(curve)} curve · SC slots {slots[0]}, {slots[1]}.</p><p>Physical IDs are candidate control assignments, not verified hardware positions. The in-game mode must be selected separately. Release controls before switching layers. Discord PTT: left a5 sends F13. Wingman AI PTT: right a5 sends vJoy 2 button 127. Set the PTT in each app once; existing command keybinds remain unchanged.</p><input id="q" placeholder="Search action, layer or control" aria-label="Search binding viewer"><h2>Fixed axes</h2><ul>{axes}</ul><p>Unavailable action IDs: {len(missing)}</p>'+''.join(rows)+"""<script>const q=document.querySelector('#q');q.addEventListener('input',()=>{const t=q.value.toLowerCase();for(const s of document.querySelectorAll('section')){let n=0;for(const r of s.querySelectorAll('tbody tr')){const found=(s.querySelector('h2').textContent+' '+r.textContent).toLowerCase().includes(t);r.hidden=!found;n+=found;}s.hidden=!n;}});</script></html>"""
+    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackReach Native Advanced — bindings</title><style>body{margin:auto;max-width:1100px;padding:18px;background:#080e16;color:#e4e9ee;font:16px system-ui}h1,h2{color:#d8b477}section{background:#101923;padding:14px;border:1px solid #354b5e;border-radius:8px;margin:12px 0}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #354b5e;text-align:left}th{color:#8ad8e1}input{width:95%;padding:12px;background:#182b3a;border:1px solid #d8b477;color:white}small{color:#d8b477}@media print{body{background:white;color:black}section{background:white}h1,h2,th,small{color:black}}</style><h1>BlackReach Native Advanced</h1>"""+f'<p>{h(warning)} · {h(curve)} curve · SC slots {slots[0]}, {slots[1]}.</p><p>Physical IDs are candidate control assignments, not verified hardware positions. The in-game mode must be selected separately. Release controls before switching layers. Discord PTT: left A3 press sends F13. Wingman AI PTT: right D1 pinky sends vJoy 2 button 127. Physical Rz axis 6 is mapped to virtual Z; the physical Z slider is not a flight axis. Set the PTT in each app once; existing command keybinds remain unchanged.</p><input id="q" placeholder="Search action, layer or control" aria-label="Search binding viewer"><h2>Fixed axes</h2><ul>{axes}</ul><p>Unavailable action IDs: {len(missing)}</p>'+''.join(rows)+"""<script>const q=document.querySelector('#q');q.addEventListener('input',()=>{const t=q.value.toLowerCase();for(const s of document.querySelectorAll('section')){let n=0;for(const r of s.querySelectorAll('tbody tr')){const found=(s.querySelector('h2').textContent+' '+r.textContent).toLowerCase().includes(t);r.hidden=!found;n+=found;}s.hidden=!n;}});</script></html>"""
 
 def write_package(args):
-    hw=defaults() if not args.hardware else json.loads(Path(args.hardware).read_text(encoding="utf-8"))
+    hw=defaults() if not args.hardware else json.loads(Path(args.hardware).read_text(encoding="utf-8-sig"))
     if args.catalog:cat=read_catalog(args.catalog);verified=True
     elif args.accept_reference:cat=reference_catalog();verified=False
     else:raise ValueError("Specify --catalog native defaultProfile.xml or explicitly --accept-reference (development preview)")
@@ -225,7 +225,7 @@ def write_package(args):
     dest=Path(args.out).expanduser().resolve()
     if dest.exists():raise ValueError("Output already exists. Choose a new folder; no files were changed.")
     gg,sc,report,missing,outputs=compile_profiles(args.left_guid,args.right_guid,hw,cat,args.curve,(args.left_slot,args.right_slot))
-    data={"BlackReach-Native-Advanced-Gremlin.xml":to_bytes(gg),f"layout_BlackReach_Native_Advanced_{args.curve.title()}_exported.xml":to_bytes(sc),
+    data={"BlackReach-Native-Advanced-Gremlin.xml":to_bytes(gg),f"layout_BlackReach_Native_Advanced_v03_{args.curve.title()}_exported.xml":to_bytes(sc),
           "Binding-Viewer.html":viewer(report,missing,verified,args.curve,(args.left_slot,args.right_slot),hw).encode(),
           "Hardware-map.json":json.dumps(hw,indent=2).encode()}
     report_data={"version":d.VERSION,"local_catalog_checked":verified,"source":str(args.catalog) if verified else "Historical interface reference",
