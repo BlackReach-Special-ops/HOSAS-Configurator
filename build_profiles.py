@@ -55,6 +55,7 @@ def assignment_layers():
         specific=d.LAYERS[mode]
         overlap=set(specific)&set(d.COMMON)
         if overlap: raise ValueError(f"{mode} overlaps common controls {overlap}")
+        if set(d.PTT)&(set(specific)|set(d.COMMON)|set(d.SELECTORS)|{("L","shift")}):raise ValueError("PTT conflicts with existing control")
         layers[mode]={**d.COMMON,**specific}
     return layers
 def required_keys():
@@ -90,7 +91,7 @@ def select_commands(catalog):
         idx=0
         for action_key in sorted(k for k,v in outputs.items() if v[0]==side):
             idx+=1;outputs[action_key]=(side,idx)
-        if idx>127:raise ValueError(f"Too many output buttons for {side}")
+        if idx>127 or (side=="R" and idx>=d.WINGMAN_PTT_BUTTON):raise ValueError(f"Too many output buttons for {side}: reserved PTT output")
     return layers,outputs,supported,missing
 
 def compile_profiles(left_guid,right_guid,hw,catalog,curve="standard",slots=(1,2)):
@@ -151,6 +152,18 @@ def compile_profiles(left_guid,right_guid,hw,catalog,curve="standard",slots=(1,2
             ident=getid(mode,side,ctl,"map")
             root_input(mode,side,"button",ctl,[mapper(ident,out,idx,"button",cmd.label)])
             report.append({"mode":mode,"side":side,"control":ctl,"physical":hw[side]["buttons"][ctl],"label":cmd.label,"status":"candidate","virtual":f"vJoy {vjoy[out]} button {idx}"})
+        # Each layer maps the same dedicated hardware inputs; no game XML
+        # routes are added. R16.2's map-to-keyboard action pairs press/release.
+        for (side,ctl),(label,dest) in d.PTT.items():
+            ident=getid(mode,side,ctl,"ptt")
+            if side=="L":
+                a=action(lib,ident,"map-to-keyboard",label,"both")
+                keynode=add(a,"input")
+                props(keynode,[("scan-code","int",0x64),("is-extended","bool","False")])
+            else:
+                mapper(ident,"R",d.WINGMAN_PTT_BUTTON,"button",label)
+            root_input(mode,side,"button",ctl,[ident])
+            report.append({"mode":mode,"side":side,"control":ctl,"physical":hw[side]["buttons"][ctl],"label":label,"status":"ptt","virtual":dest+" (hold/release)"})
         for (side,ctl),cmds in d.AXIS_COMMANDS.items():
             vi,_=AXIS_OUT[ctl]
             a=getid(mode,side,ctl,"curve");b=getid(mode,side,ctl,"axis")
@@ -201,7 +214,7 @@ def viewer(report,missing,verified,curve,slots,hw):
             rows.append(f'<tr><td>{h(r["side"])}</td><td>{h(r["control"])} / {r["physical"]}</td><td>{h(r["label"])}</td><td>{h(r.get("virtual",r["status"]))}</td></tr>')
         rows.append("</tbody></table></section>")
     axes="".join(f'<li>{side} · {h(ctl)} axis {hw[side]["axes"][ctl]} → {h(", ".join(c.label for c in cmds))}</li>' for (side,ctl),cmds in d.AXIS_COMMANDS.items())
-    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackReach Native Advanced — bindings</title><style>body{margin:auto;max-width:1100px;padding:18px;background:#080e16;color:#e4e9ee;font:16px system-ui}h1,h2{color:#d8b477}section{background:#101923;padding:14px;border:1px solid #354b5e;border-radius:8px;margin:12px 0}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #354b5e;text-align:left}th{color:#8ad8e1}input{width:95%;padding:12px;background:#182b3a;border:1px solid #d8b477;color:white}small{color:#d8b477}@media print{body{background:white;color:black}section{background:white}h1,h2,th,small{color:black}}</style><h1>BlackReach Native Advanced</h1>"""+f'<p>{h(warning)} · {h(curve)} curve · SC slots {slots[0]}, {slots[1]}.</p><p>Physical IDs are candidate control assignments, not verified hardware positions. The in-game mode must be selected separately. Release controls before switching layers.</p><input id="q" placeholder="Search action, layer or control" aria-label="Search binding viewer"><h2>Fixed axes</h2><ul>{axes}</ul><p>Unavailable action IDs: {len(missing)}</p>'+''.join(rows)+"""<script>const q=document.querySelector('#q');q.addEventListener('input',()=>{const t=q.value.toLowerCase();for(const s of document.querySelectorAll('section')){let n=0;for(const r of s.querySelectorAll('tbody tr')){const found=(s.querySelector('h2').textContent+' '+r.textContent).toLowerCase().includes(t);r.hidden=!found;n+=found;}s.hidden=!n;}});</script></html>"""
+    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackReach Native Advanced — bindings</title><style>body{margin:auto;max-width:1100px;padding:18px;background:#080e16;color:#e4e9ee;font:16px system-ui}h1,h2{color:#d8b477}section{background:#101923;padding:14px;border:1px solid #354b5e;border-radius:8px;margin:12px 0}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #354b5e;text-align:left}th{color:#8ad8e1}input{width:95%;padding:12px;background:#182b3a;border:1px solid #d8b477;color:white}small{color:#d8b477}@media print{body{background:white;color:black}section{background:white}h1,h2,th,small{color:black}}</style><h1>BlackReach Native Advanced</h1>"""+f'<p>{h(warning)} · {h(curve)} curve · SC slots {slots[0]}, {slots[1]}.</p><p>Physical IDs are candidate control assignments, not verified hardware positions. The in-game mode must be selected separately. Release controls before switching layers. Discord PTT: left a5 sends F13. Wingman AI PTT: right a5 sends vJoy 2 button 127. Set the PTT in each app once; existing command keybinds remain unchanged.</p><input id="q" placeholder="Search action, layer or control" aria-label="Search binding viewer"><h2>Fixed axes</h2><ul>{axes}</ul><p>Unavailable action IDs: {len(missing)}</p>'+''.join(rows)+"""<script>const q=document.querySelector('#q');q.addEventListener('input',()=>{const t=q.value.toLowerCase();for(const s of document.querySelectorAll('section')){let n=0;for(const r of s.querySelectorAll('tbody tr')){const found=(s.querySelector('h2').textContent+' '+r.textContent).toLowerCase().includes(t);r.hidden=!found;n+=found;}s.hidden=!n;}});</script></html>"""
 
 def write_package(args):
     hw=defaults() if not args.hardware else json.loads(Path(args.hardware).read_text(encoding="utf-8"))
@@ -216,7 +229,7 @@ def write_package(args):
           "Binding-Viewer.html":viewer(report,missing,verified,args.curve,(args.left_slot,args.right_slot),hw).encode(),
           "Hardware-map.json":json.dumps(hw,indent=2).encode()}
     report_data={"version":d.VERSION,"local_catalog_checked":verified,"source":str(args.catalog) if verified else "Historical interface reference",
-                 "available_actions":len(required_keys()-missing),"missing_actions":sorted(missing),"virtual_buttons":{side:max((i for s,i in outputs.values() if s==side),default=0) for side in SIDES},
+                 "available_actions":len(required_keys()-missing),"missing_actions":sorted(missing),"virtual_buttons":{side:max(max((i for s,i in outputs.values() if s==side),default=0),d.WINGMAN_PTT_BUTTON if side=="R" else 0) for side in SIDES},
                  "caution":"Experimental; real Gremlin, hardware, game import and gameplay not validated.",
                  "sha256":{name:hashlib.sha256(value).hexdigest() for name,value in data.items()}}
     if getattr(args,"voice",False):

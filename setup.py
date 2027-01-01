@@ -1,43 +1,40 @@
-"""Windows first-run compiler UI. Never touches drivers or active game settings."""
+"""Windows native profile setup UI; delegates approved deployment to Setup-Native.ps1."""
 import datetime
+import json
+import sys
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import build_profiles as b
-from voice_companion.install import wingman_root, install_skill, VOICE_XML
+from voice_companion.install import wingman_root, install_skill, VOICE_XML, NAME
 
 def probe():
-    if os.name!="nt":return []
-    # Compile our existing read-only DirectInput GUID enumerator into a
-    # temporary console executable. No driver installation or elevation.
-    with tempfile.TemporaryDirectory(prefix="blackreach-device-") as tmp:
-        exe=Path(tmp)/"Probe.exe"
-        env=os.environ.copy()
-        env["BR_PROBE_SOURCE"]=str(b.BASE/"DeviceProbe.cs")
-        env["BR_PROBE_EXE"]=str(exe)
-        subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",
-            "Add-Type -Path $env:BR_PROBE_SOURCE -OutputAssembly $env:BR_PROBE_EXE -OutputType ConsoleApplication -ErrorAction Stop"],
-            check=True,env=env,capture_output=True,timeout=45)
-        output=subprocess.run([str(exe)],capture_output=True,text=True,encoding="utf-8",errors="replace",check=True,timeout=10).stdout
-        rows=[]
-        for line in output.splitlines():
-            parts=line.split("\t")
-            if len(parts)==3:
-                rows.append((parts[0],parts[1],parts[2]))
-        return rows
+    # The elevated dependency stage records an inventory, including a
+    # temporary probe allowlist if a prior HidHide configuration is active.
+    path=Path(os.environ.get("LOCALAPPDATA",""))/"BlackReach-HOSAS"/"Native-Advanced"/"inventory.json"
+    rows=json.loads(path.read_text(encoding="utf-8-sig"))
+    return [(r["guid"],r["product"],r["instance"]) for r in rows]
+
+def candidate_live():
+    if os.name!="nt":return ""
+    for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        for rel in (r"Program Files\Roberts Space Industries\StarCitizen\LIVE",r"Roberts Space Industries\StarCitizen\LIVE",r"Games\StarCitizen\LIVE",r"StarCitizen\LIVE"):
+            p=Path(letter+":\\")/rel
+            if (p/"Bin64"/"StarCitizen.exe").is_file():return str(p)
+    return ""
 
 def run():
     root=tk.Tk();root.title("BlackReach Native Advanced — experimental profile setup")
-    root.geometry("825x640");root.minsize(650,570)
+    root.geometry("900x790");root.minsize(750,700)
+    result=1
     frame=ttk.Frame(root,padding=18);frame.pack(fill="both",expand=True);frame.columnconfigure(1,weight=1)
     ttk.Label(frame,text="BlackReach Native Advanced",font=("Segoe UI",18,"bold")).grid(row=0,column=0,columnspan=3,sticky="w")
-    ttk.Label(frame,text="Original 12-layer dual-VKB controller profile generator. No active game settings or drivers are changed.",wraplength=730).grid(row=1,column=0,columnspan=3,sticky="w",pady=(0,12))
-    values={key:tk.StringVar() for key in ("L","R","catalog","hardware","out","curve","lslot","rslot")}
-    values["curve"].set("standard");values["lslot"].set("1");values["rslot"].set("2")
+    ttk.Label(frame,text="Original 12-layer VKB layout. Dependencies verified first; deploy only the named game export, not active keyboard/mouse or Wingman keybinds.",wraplength=730).grid(row=1,column=0,columnspan=3,sticky="w",pady=(0,12))
+    values={key:tk.StringVar() for key in ("L","R","catalog","hardware","out","curve","lslot","rslot","live")}
+    values["live"].set(candidate_live());values["curve"].set("standard");values["lslot"].set("1");values["rslot"].set("2")
     stamp=datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     values["out"].set(str(Path.home()/"BlackReach-Native-Advanced"/stamp))
     discovered={}
@@ -60,10 +57,10 @@ def run():
             items=list(discovered)
             left["values"]=right["values"]=items
             for hand,terms in (("L",("left"," l ","-l","omni")),("R",("right"," r ","-r"))):
-                matches=[x for x in items if any(t in x.lower() for t in terms)]
+                matches=[x for x in items if any(t in x.lower() for t in terms) or (hand=="L" and " evo ot l" in x.lower()) or (hand=="L" and " evo l" in x.lower()) or (hand=="R" and " evo r" in x.lower())]
                 if len(matches)==1:values[hand].set(matches[0])
             status.set(f"Detected {len(items)} VKB devices. Verify which is left and right; names vary by firmware.")
-        except (OSError,subprocess.SubprocessError) as e:status.set("Device auto-detection failed. Enter GUIDs from Joystick Gremlin manually.")
+        except (OSError,ValueError,KeyError) as e:status.set("No verified inventory. Close and rerun Setup.cmd with both VKBs connected.")
     ttk.Button(frame,text="Detect VKBs",command=refresh).grid(row=4,column=1,sticky="w",padx=8)
     def file(k,types):
         s=filedialog.askopenfilename(filetypes=types)
@@ -78,14 +75,17 @@ def run():
     row(8,"New output folder","out",output)
     curve=row(9,"Response curve","curve");curve["values"]=("standard","precision");curve["state"]="readonly"
     row(10,"SC left vJoy slot","lslot");row(11,"SC right vJoy slot","rslot")
-    ttk.Label(frame,textvariable=status,wraplength=730).grid(row=12,column=0,columnspan=3,sticky="w",pady=10)
+    row(12,"Star Citizen LIVE folder","live",lambda:values["live"].set(filedialog.askdirectory() or values["live"].get()))
+    ttk.Label(frame,textvariable=status,wraplength=810).grid(row=13,column=0,columnspan=3,sticky="w",pady=10)
     accept=tk.BooleanVar(value=False)
-    ttk.Checkbutton(frame,text="I understand that hardware positions, Gremlin activation and LIVE gameplay are not validated.",variable=accept).grid(row=13,column=0,columnspan=3,sticky="w")
+    ttk.Checkbutton(frame,text="I understand that hardware positions, Gremlin activation and LIVE gameplay are not validated.",variable=accept).grid(row=14,column=0,columnspan=3,sticky="w")
     wingman=wingman_root()
-    voice=tk.BooleanVar(value=wingman is not None)
-    ttk.Checkbutton(frame,text="Include Wingman AI Voice Companion (optional, adds a separate Gremlin profile)",variable=voice).grid(row=14,column=0,columnspan=3,sticky="w")
-    ttk.Label(frame,text="Wingman AI detected; skill will be copied automatically." if wingman else "Wingman AI not detected; voice profile can still be generated for later installation.").grid(row=15,column=0,columnspan=3,sticky="w")
+    voice=tk.BooleanVar(value=False)
+    ttk.Checkbutton(frame,text="Include Wingman AI Voice Companion (optional, adds a separate Gremlin profile)",variable=voice).grid(row=15,column=0,columnspan=3,sticky="w")
+    ttk.Label(frame,text="Wingman AI detected; existing skills and keyboard command mappings will not be modified." if wingman else "Wingman AI not detected; voice profile can still be generated for later installation.").grid(row=16,column=0,columnspan=3,sticky="w")
+    ttk.Label(frame,text="Dedicated PTT: left a5 / F13 (Discord); right a5 / vJoy 2 button 127 (Wingman). Confirm physical IDs.",wraplength=810).grid(row=17,column=0,columnspan=3,sticky="w",pady=8)
     def build():
+        nonlocal result
         if not accept.get():
             messagebox.showwarning("Experimental preview","Confirm the testing limitation.");return
         try:
@@ -94,19 +94,40 @@ def run():
                accept_reference=historical.get(),hardware=values["hardware"].get() or None,
                out=values["out"].get(),curve=values["curve"].get(),left_slot=int(values["lslot"].get()),right_slot=int(values["rslot"].get()),voice=voice.get())
             if not args.out.strip():raise ValueError("Choose a new output directory")
+            live=Path(values["live"].get())
+            if not (live/"Bin64"/"StarCitizen.exe").is_file():raise ValueError("Select the actual Star Citizen LIVE folder")
             r=b.write_package(args)
             status.set(f"Generated {r['available_actions']} candidate native actions; {len(r['missing_actions'])} omitted. See Verification.json.")
             voice_status=""
             if args.voice:
                 voice_status="\n\nLoad the Voice-Companion/"+VOICE_XML+" instead of the regular Gremlin XML."
                 if wingman:
-                    try:voice_status+="\n"+install_skill(wingman)
+                    try:
+                        if (wingman/"custom_skills"/NAME).exists():
+                            voice_status+="\nExisting HOSAS voice skill preserved (no upgrade or overwrite)."
+                        else:
+                            voice_status+="\n"+install_skill(wingman)
                     except OSError as e:voice_status+="\nSkill installation stopped: "+str(e)
                 else:voice_status+="\nInstall the skill later using voice_companion/Install-Voice.cmd --skill-only."
-            messagebox.showinfo("Profiles generated","Read README.md before manually loading the Gremlin profile and importing the joystick-only SC XML. Do not run another remapper alongside it."+voice_status)
-            if os.name=="nt":os.startfile(str(Path(args.out).resolve()))
-        except Exception as e:messagebox.showerror("Stopped without completing setup",str(e))
-    ttk.Button(frame,text="Generate profiles",command=build).grid(row=16,column=1,sticky="w",pady=8,padx=8)
+            profile="Voice-Companion/"+VOICE_XML if args.voice else "BlackReach-Native-Advanced-Gremlin.xml"
+            if not messagebox.askyesno("Deploy generated profile","Profiles generated. Deploy the named joystick export, configure HidHide only for the two verified VKBs and launch Gremlin? Existing Wingman keybinds will not be modified. A Windows restart may be required."+voice_status):
+                messagebox.showinfo("Generated only","No deployment was performed. Files saved in "+args.out)
+                os.startfile(str(Path(args.out).resolve()))
+                return
+            root.withdraw()
+            p=subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(b.BASE/"Setup-Native.ps1"),
+                "-Mode","Deploy","-Package",str(Path(args.out).resolve()),"-Live",str(live.resolve()),"-Profile",profile,
+                "-LeftGuid",args.left_guid,"-RightGuid",args.right_guid])
+            result=p.returncode
+            if result==3010:messagebox.showwarning("Restart required","Restart Windows and rerun Setup.cmd. Deployment is not complete.")
+            elif result==10:messagebox.showinfo("Deployment files verified","Gremlin launched; confirm activation, test inputs, then import only the two SC joystick slots. Bind Discord to F13 and Wingman AI PTT to vJoy 2 button 127. Existing command mappings were not touched.")
+            else:messagebox.showerror("Deployment stopped","Read the latest log in %LOCALAPPDATA%\\BlackReach-HOSAS\\Native-Advanced. No success reported.")
+            root.destroy()
+        except Exception as e:
+            root.deiconify()
+            messagebox.showerror("Stopped without completing setup",str(e))
+    ttk.Button(frame,text="Generate and deploy",command=build).grid(row=18,column=1,sticky="w",pady=8,padx=8)
     root.after(200,refresh)
     root.mainloop()
-if __name__=="__main__":run()
+    return result
+if __name__=="__main__":sys.exit(run())

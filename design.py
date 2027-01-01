@@ -6,7 +6,7 @@ provisional factory-style starting point, editable independently of the layout.
 """
 from dataclasses import dataclass
 
-VERSION = "0.1.0-preview"
+VERSION = "0.2.0-preview"
 ROLES = ("Pilot", "Navigation", "Mining", "Salvage", "Tractor", "Turret")
 # IDs refer to Gremlin's DirectInput event identifiers, not verified positions.
 # Group 1..5 = grip controls; 7..10, 12..15, 17..20 = directional clusters;
@@ -18,6 +18,10 @@ BUTTONS = {"trigger":1,"top":3,"side":4,"red":5,"shift":16,
            "aux1":21,"aux2":22,"wheel1":23,"wheel2":24,
            "wheel3":25,"wheel4":26,"base1":27,"base2":28,"base3":29}
 AXES = {"x":1,"y":2,"twist":3}
+# Dedicated PTT routes outside the Star Citizen action catalog. a5 is unused
+# on BOTH hands in every existing layer; its hardware ID remains configurable.
+PTT = {("L","a5"):("Discord PTT","F13"),("R","a5"):("Wingman AI PTT","vJoy 2 button 127")}
+WINGMAN_PTT_BUTTON = 127
 SELECTORS = dict(zip((("L","base1"),("L","base2"),("L","base3"),("R","base1"),("R","base2"),("R","base3")),ROLES))
 M = "spaceship_movement"
 W = "spaceship_weapons"
