@@ -9,6 +9,10 @@
 
 [All GitHub releases](https://github.com/BlackReach-Special-ops/HOSAS-Configurator/releases) · [Native Advanced source and setup instructions](https://github.com/BlackReach-Special-ops/HOSAS-Configurator/tree/release/v0.3.0-native-advanced-preview) · [JoyToKey start here](START%20HERE.md) · [JoyToKey audit](AUDIT.md)
 
+## Graphical Binding Viewer
+
+[Standalone viewer and optional updated installer package](https://github.com/BlackReach-Special-ops/HOSAS-Configurator/releases/tag/v0.3.1-native-advanced-viewer-preview). Existing v0.3.0 users can open the HTML and select **Load existing viewer** to import their generated bindings without reinstalling. The viewer update does not change any mappings or dependencies. The v0.3.1 source integrates the enhanced viewer for new generation.
+
 ## Which edition?
 - **Native Advanced:** use the current v0.3.0 Preview. The earlier v0.2.0 preview has a known incorrect default twist-axis assignment; do not use it for flight. Extract, connect both VKBs, close the game and remappers, run Setup.cmd, and resume after each explicit restart request. Setup verifies/installs dependencies, generates the selected joystick-only export, configures only the identified VKBs in HidHide and requests Gremlin profile activation. Import the named joystick-only preset in the game after verifying activation and input response. Physical X/Y/Rz axes 1/2/6 replace the previous incorrect default 1/2/3. Left A3 centre sends F13 for Discord, right D1 pinky sends vJoy 2 button 127 for Wingman AI. The installer reviews old exported layouts and archives only explicitly selected files, with verified backups. Set each app's PTT once; existing Wingman keybinds and active SC maps are not changed. Confirm physical positions, neutral axes and runtime behavior before flying; they remain hardware-unverified.
 - **JoyToKey:** the main branch retains the separate v0.5 candidate; extract its ZIP, obtain the exact upstream BuzzKiller 5.0v2 files and run its own Setup.cmd.
