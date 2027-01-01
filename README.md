@@ -90,3 +90,8 @@ BlackReach Special Ops developed the assignment layout, mode architecture, compi
 - DeviceProbe.cs is reused from BlackReach's own HOSAS project, not a community binding profile.
 
 Independent, unofficial community preview. No claim of endorsement, commercial support or verified compatibility.
+
+## Graphical Binding Viewer update (standalone)
+The revised offline viewer depicts the left Omni Throttle and right SCG Premium as original, labelled schematics rather than precise product drawings. Click any hat/button to see its actual directions, physical IDs and generated commands. Choose any of the six role buttons, toggle held Shift to inspect the other six layers, search across the selected layer or all twelve, or print the current table. PTT controls are highlighted separately. The compiler embeds the actual generated report, hardware map, axis inversion and game slots; no network connection or additional drivers are needed.
+
+Existing v0.3.0 users: download the standalone **BlackReach-HOSAS-Binding-Viewer.html** and open it in a browser. It starts with the standard reference example. Select **Load existing viewer** and choose your previously generated `Binding-Viewer.html` in your BlackReach output directory to display those exact assignments and slots. This is read-only and does not change your old viewer, the XML, installed software, or Wingman keybinds. Old table exports did not include inversion flags. The diagram shows candidate physical positions; verify actual hardware. [VKB control names](https://www.youtube.com/watch?v=IPJq3NDchqM).

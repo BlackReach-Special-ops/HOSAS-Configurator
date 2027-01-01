@@ -1,0 +1,55 @@
+name: Native Advanced graphical viewer checks and release
+on:
+  push:
+    branches: ['release/v0.3.1-native-advanced-viewer-preview']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Profile and viewer model tests
+        run: python -m unittest -v test_profiles test_ptt test_hardware test_voice test_binding_viewer
+      - name: Browser checks
+        run: |
+          pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python test_viewer_browser.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viewer-preview
+          path: viewer-preview/
+  publish:
+    needs: validate
+    if: github.ref == 'refs/heads/release/v0.3.1-native-advanced-viewer-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package verified viewer and integrated installer
+        run: |
+          set -euo pipefail
+          mkdir -p dist/BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer
+          cp README.md Setup.cmd Setup-Native.ps1 DependencyCore.ps1 Launch-Native.cmd Rollback-Native.cmd Cleanup-Mappings.cmd Test-NativeInstaller.ps1 DeviceProbe.cs Hardware-map.example.json build_profiles.py binding_viewer.py binding_viewer.html design.py reference-actions.json setup.py test_profiles.py test_ptt.py test_hardware.py test_voice.py test_binding_viewer.py dist/BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer/
+          cp -r voice_companion downloads dist/BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer/
+          cp BlackReach-HOSAS-Binding-Viewer.html dist/
+          cd dist
+          zip -qr BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer-Preview.zip BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer
+          unzip -tq BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer-Preview.zip
+          sha256sum BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer-Preview.zip BlackReach-HOSAS-Binding-Viewer.html > SHA256SUMS.txt
+      - name: Publish viewer update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.3.1-native-advanced-viewer-preview
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release already exists; preserving assets'; exit 0; fi
+          gh release create "$tag" dist/BlackReach-HOSAS-Binding-Viewer.html dist/BlackReach-HOSAS-Native-Advanced-0.3.1-Viewer-Preview.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "BlackReach Native Advanced v0.3.1 — Graphical Binding Viewer" --notes "Viewer-only update; no driver, Gremlin binding, SC XML, Wingman or other project changes. Existing v0.3 users: open the standalone HTML and load your existing Binding-Viewer.html. Includes selectable role and shift layers, labelled mirrored VKB schematics, per-control actions and IDs, all-layer search and print. Physical positions are schematic and hardware remains unverified. Automated profile and browser tests gate this release. The optional installer ZIP generates the new viewer from the actual compiled report; existing users do not need to reinstall. The installer itself retains v0.3.0 behaviour."

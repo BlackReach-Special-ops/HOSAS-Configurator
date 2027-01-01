@@ -1,7 +1,6 @@
 """BlackReach Native Advanced profile compiler; Python 3.10+, standard library."""
 import argparse
 import hashlib
-import html
 import json
 import sys
 import uuid
@@ -204,17 +203,8 @@ def to_bytes(tree):
     ET.indent(tree,"  ")
     return ET.tostring(tree,encoding="utf-8",xml_declaration=True)
 def viewer(report,missing,verified,curve,slots,hw):
-    warning=("Action IDs found in supplied local native catalog. This is not a gameplay test." if verified else "Historical reference only; current LIVE actions are not verified.")
-    def h(s):return html.escape(str(s))
-    rows=[]
-    for mode in MODES:
-        rows.append(f'<section><h2>{h(mode)}</h2><table><thead><tr><th>Hand</th><th>Control / ID</th><th>Action</th><th>Output</th></tr></thead><tbody>')
-        for r in report:
-            if r["mode"]!=mode:continue
-            rows.append(f'<tr><td>{h(r["side"])}</td><td>{h(d.PHYSICAL_LABELS.get(r["control"],r["control"]))} / {r["physical"]}</td><td>{h(r["label"])}</td><td>{h(r.get("virtual",r["status"]))}</td></tr>')
-        rows.append("</tbody></table></section>")
-    axes="".join(f'<li>{side} · {h(ctl)} axis {hw[side]["axes"][ctl]} → {h(", ".join(c.label for c in cmds))}</li>' for (side,ctl),cmds in d.AXIS_COMMANDS.items())
-    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackReach Native Advanced — bindings</title><style>body{margin:auto;max-width:1100px;padding:18px;background:#080e16;color:#e4e9ee;font:16px system-ui}h1,h2{color:#d8b477}section{background:#101923;padding:14px;border:1px solid #354b5e;border-radius:8px;margin:12px 0}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #354b5e;text-align:left}th{color:#8ad8e1}input{width:95%;padding:12px;background:#182b3a;border:1px solid #d8b477;color:white}small{color:#d8b477}@media print{body{background:white;color:black}section{background:white}h1,h2,th,small{color:black}}</style><h1>BlackReach Native Advanced</h1>"""+f'<p>{h(warning)} · {h(curve)} curve · SC slots {slots[0]}, {slots[1]}.</p><p>Physical IDs are candidate control assignments, not verified hardware positions. The in-game mode must be selected separately. Release controls before switching layers. Discord PTT: left A3 press sends F13. Wingman AI PTT: right D1 pinky sends vJoy 2 button 127. Physical Rz axis 6 is mapped to virtual Z; the physical Z slider is not a flight axis. Set the PTT in each app once; existing command keybinds remain unchanged.</p><input id="q" placeholder="Search action, layer or control" aria-label="Search binding viewer"><h2>Fixed axes</h2><ul>{axes}</ul><p>Unavailable action IDs: {len(missing)}</p>'+''.join(rows)+"""<script>const q=document.querySelector('#q');q.addEventListener('input',()=>{const t=q.value.toLowerCase();for(const s of document.querySelectorAll('section')){let n=0;for(const r of s.querySelectorAll('tbody tr')){const found=(s.querySelector('h2').textContent+' '+r.textContent).toLowerCase().includes(t);r.hidden=!found;n+=found;}s.hidden=!n;}});</script></html>"""
+    from binding_viewer import render
+    return render(report,missing,verified,curve,slots,hw)
 
 def write_package(args):
     hw=defaults() if not args.hardware else json.loads(Path(args.hardware).read_text(encoding="utf-8-sig"))
